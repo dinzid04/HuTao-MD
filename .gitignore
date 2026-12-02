@@ -1,0 +1,12 @@
+node_modules/
+session/
+jadibot-session/
+tmp/
+*.bak
+data/digiflazz-store.json
+data/digiflazz-pricelist-cache.json
+data/qris-autopay.json
+data/nokos-meldapay.json
+data/vps-do.json
+data/autoai-config.json
+data/vo-media/

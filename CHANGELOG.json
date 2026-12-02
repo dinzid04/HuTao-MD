@@ -1,0 +1,22 @@
+{
+  "version": "1.7.0",
+  "updatedAt": "2026-12-02",
+  "summary": "Major Release: Toko PPOB Digiflazz Production + Meldapay QRIS Otomatis, Nokos OTP Meldapay & ZelaAPI, Auto-AI Session, MediaDown AIO, Remote Settema, & Stabilitas 24/7 Anti-408/BadMAC",
+  "added": [
+    "Toko PPOB Digiflazz Production + Meldapay Payment Gateway QRIS Otomatis Realtime (tanpa webhook), lengkap dengan kelola produk/etalase (.kelolaproduk), cek saldo & withdraw Meldapay (.saldomeldapay, .tarikmeldapay), dan auto-polling status transaksi + SN",
+    "Toko Nokos OTP Otomatis (Meldapay OTP: .nokos, .belinokos, .panelnokos) dengan auto-polling OTP realtime & auto-refund, plus kategori terpisah Gacha Nokos Gratis ZelaAPI (.gachanokos, .statzelapi)",
+    "Kategori Menu baru di tombol List Menu: Menu Update Baru (.menu update), Menu Toko PPOB, Menu Nokos OTP, Menu Gacha Nokos, dan Menu Setup PPOB & Nokos (terpadu khusus Owner)",
+    "Auto-AI Assistant (.autoai) dengan session memory & custom prompt per grup/PC memakai Google AI Search & Gemini cepat",
+    "MediaDown Multi-Platform Downloader (.mediadown) + fallback AIO & Instagram carousel multi-foto",
+    "Fitur Owner baru: .gantifile (ganti audio/asset bot dari WA), DigitalOcean VPS Manager (.buatvps, .listvps, .hapusvps), serta asisten .todo & .pomodoro",
+    "Remote .settema grup (hanya tampilkan grup di mana bot Admin + auto-deteksi kirim foto langsung untuk wallpaper)"
+  ],
+  "fixed": [
+    "Perbaikan stabilitas 24/7: fix IQ ping JID, Bad MAC Auto-Healer otomatis, reconnect cepat 408/428, dan RVO Hybrid (Android + Elaina Direct Unwrap)",
+    "Perbaikan YouTube Search fallback multi-provider (YouTube Web Scrape, yt-search, yt-dlp, Piped)",
+    "Perbaikan Snowping Maker (.fakeigtext dll) dengan auto-upload gambar multi-host (Uguu/Catbox/Tmpfiles)",
+    "Perbaikan Instagram downloader agar semua foto slide/carousel terkirim lengkap, bukan hanya foto pertama",
+    "Upgrade .saudio mendukung pilihan rasio asli (.saudio full) dengan default tetap crop 1:1",
+    "Perapihan dokumentasi ke folder docs/ serta penambahan Credits.md"
+  ]
+}
