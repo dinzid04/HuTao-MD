@@ -947,6 +947,16 @@ const handler = async (Dinz, m, chatUpdate, store) => {
             }
         }
 
+        // Auto Sticker Reaction ke nomor-nomor target (.sreact add / .sreact auto on)
+        if (!m.isBaileys && !m.fromMe) {
+            try {
+                const sreactPlugin = require('../plugins/sticker/sreact');
+                if (typeof sreactPlugin.handleAutoStickerReact === 'function') {
+                    sreactPlugin.handleAutoStickerReact(Dinz, m, botCtx).catch(() => {});
+                }
+            } catch (_) {}
+        }
+
         if (!isCmd && !m.isBaileys && m.type === 'imageMessage') {
             try {
                 const setThemePlugin = require('../plugins/group/settheme');
