@@ -87,10 +87,18 @@ function generateAllMenus() {
     const categoryMap = new Map();
 
     for (const entry of plugins) {
-        const cat = entry.folder || entry.category || 'tools';
-        if (!categoryMap.has(cat)) categoryMap.set(cat, []);
         let mod = null;
         try { mod = require(entry.filePath); } catch (_) {}
+        const declaredCat = String(mod?.category || '').toLowerCase();
+        const folderCat = String(entry.folder || '').toLowerCase();
+        // Hormati kategori khusus (gachanokos, setupppob, update) walaupun file ada di folder lain
+        let cat = folderCat || declaredCat || 'tools';
+        if (['gachanokos', 'setupppob'].includes(declaredCat)) {
+            cat = declaredCat;
+        } else if (folderCat === 'digiflazzowner' || folderCat === 'nokosowner') {
+            cat = 'setupppob';
+        }
+        if (!categoryMap.has(cat)) categoryMap.set(cat, []);
         const badge = getPluginRoleBadge(entry);
         const listToDisplay = Array.isArray(mod?.menuCommands) && mod.menuCommands.length
             ? mod.menuCommands
@@ -101,6 +109,16 @@ function generateAllMenus() {
         }
     }
 
+    // Kategori khusus Menu Update Baru (selalu tersedia di tombol & command .menu update)
+    const updateCmds = [
+        'rvo', 'toko', 'todo', 'nokos', 'pulsa', 'autoai', 'saudio',
+        'ewallet', 'settema', 'tokenpln', 'pomodoro', 'belinokos',
+        'mediadown', 'paketdata', 'topupgame', 'gachanokos', 'statzelapi',
+        'buatvps 🅞', 'listvps 🅞', 'gantifile 🅞', 'paneltoko 🅞',
+        'panelnokos 🅞', 'kelolaproduk 🅞', 'paymentgateway 🅞'
+    ];
+    categoryMap.set('update', updateCmds);
+
     const menus = {};
     for (const cat of CATEGORY_ORDER) {
         if (categoryMap.has(cat)) {
@@ -109,6 +127,10 @@ function generateAllMenus() {
             menus[`menu${cat.charAt(0).toUpperCase() + cat.slice(1)}`] = block;
             menus[`menu${cat.toLowerCase()}`] = block;
         }
+    }
+    if (menus.menusetupppob) {
+        menus.menudigiflazzowner = menus.menusetupppob;
+        menus.menunokosowner = menus.menusetupppob;
     }
     if (menus.menustore && !menus.menulist) menus.menulist = menus.menustore;
     if (menus.menuextras && !menus.menuextra) menus.menuextra = menus.menuextras;

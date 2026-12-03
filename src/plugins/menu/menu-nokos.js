@@ -7,34 +7,41 @@
 module.exports = {
     name: 'menu-nokos',
     category: 'menu',
-    commands: ['menu-nokos', 'menunokos', 'menu-nokosowner', 'menunokosowner', 'menuownernokos'],
-    menuCommands: ['menunokos', 'menunokosowner'],
+    commands: [
+        'menu-nokos', 'menunokos',
+        'menu-gachanokos', 'menugachanokos',
+        'menu-setupppob', 'menusetupppob',
+        'menu-nokosowner', 'menunokosowner', 'menuownernokos'
+    ],
+    menuCommands: ['menunokos', 'menugachanokos', 'menusetupppob'],
 
     async execute(ctx) {
         const { Dinz, m, command, Reply, menureply, formatWithPrefix } = ctx;
-        const isOwnerMenu = String(command || '').toLowerCase().includes('owner');
+        const cmd = String(command || '').toLowerCase();
+        const isSetup = cmd.includes('owner') || cmd.includes('setupppob');
+        const isGacha = cmd.includes('gacha');
 
-        const menuText = isOwnerMenu
-            ? (
-                '`⌜ Menu Owner Nokos OTP ⌟`\n\n' +
-                '> ◦ panelnokos 🅞\n' +
-                '> ◦ setapikeynokos 🅞\n' +
-                '> ◦ saldonokos 🅞\n' +
-                '> ◦ profitnokos 🅞\n' +
-                '> ◦ depositnokos 🅞\n' +
-                '> ◦ modenokos 🅞\n' +
-                '> ◦ rekapnokos 🅞'
-            )
-            : (
-                '`⌜ Menu Nokos OTP Otomatis ⌟`\n\n' +
-                '> ◦ nokos\n' +
-                '> ◦ belinokos\n' +
-                '> ◦ layanannokos\n' +
-                '> ◦ negaranokos\n' +
-                '> ◦ ceknokos\n' +
-                '> ◦ batalnokos\n' +
-                '> ◦ riwayatnokos'
-            );
+        const menuText = isSetup
+            ? (global.menusetupppob || (
+                '`⌜ Menu Setup PPOB & Nokos ⌟`\n' +
+                '> ◦ paneltoko 🅞\n> ◦ kelolaproduk 🅞\n> ◦ paymentgateway 🅞\n' +
+                '> ◦ saldomeldapay 🅞\n> ◦ tarikmeldapay 🅞\n> ◦ cektarikmeldapay 🅞\n' +
+                '> ◦ saldodigiflazz 🅞\n> ◦ aturprofit 🅞\n> ◦ sinkronproduk 🅞\n' +
+                '> ◦ modedigiflazz 🅞\n> ◦ tampilantoko 🅞\n> ◦ rekaptransaksi 🅞\n' +
+                '> ◦ tiketdeposit 🅞\n> ◦ cekipserver 🅞\n> ◦ infokonfig 🅞\n' +
+                '> ◦ panelnokos 🅞\n> ◦ setapikeynokos 🅞\n> ◦ saldonokos 🅞\n' +
+                '> ◦ profitnokos 🅞\n> ◦ depositnokos 🅞\n> ◦ modenokos 🅞\n> ◦ rekapnokos 🅞'
+            ))
+            : isGacha
+                ? (global.menugachanokos || (
+                    '`⌜ Menu Gacha Nokos ⌟`\n' +
+                    '> ◦ gachanokos\n> ◦ cekotp\n> ◦ releasenokos\n> ◦ statzelapi'
+                ))
+                : (global.menunokos || (
+                    '`⌜ Menu Nokos OTP ⌟`\n' +
+                    '> ◦ nokos\n> ◦ belinokos\n> ◦ layanannokos\n> ◦ negaranokos\n' +
+                    '> ◦ ceknokos\n> ◦ batalnokos\n> ◦ riwayatnokos'
+                ));
 
         await Dinz.sendMessage(m.chat, { react: { text: '⏳', key: m.key } }).catch(() => {});
         try {

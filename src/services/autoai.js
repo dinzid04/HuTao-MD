@@ -108,87 +108,61 @@ function appendSessionHistory(chatJid, senderJid, userText, assistantText) {
 
 function clearSession(chatJid, senderJid = '') {
     if (senderJid) {
-        SESSIONS.delete(getSessionKey(chatJid, senderJid));
+        const k = getSessionKey(chatJid, senderJid);
+        SESSIONS.delete(k);
+        GEMINI_SESSION_IDS.delete(k);
         return;
     }
     for (const k of SESSIONS.keys()) {
         if (k.startsWith(`${chatJid}:`)) SESSIONS.delete(k);
     }
-}
-
-async function askGoogleAiSearch(promptText) {
-    // Primary: Google AI Mode Search (udm=50)
-    const q = String(promptText || '').trim().slice(0, 320);
-    const { data: html } = await axios.get('https://www.google.com/search', {
-        params: { q, udm: 50, hl: 'id', gl: 'id', ie: 'UTF-8' },
-        headers: {
-            'User-Agent': 'Mozilla/5.0 (Linux; Android 14; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
-            'Accept-Language': 'id-ID,id;q=0.9,en-US;q=0.8',
-            'Accept': 'text/html,application/xhtml+xml'
-        },
-        timeout: 7000
-    });
-    if (typeof html === 'string' && html.length > 500) {
-        const clean = html
-            .replace(/<script[\s\S]*?<\/script>/gi, ' ')
-            .replace(/<style[\s\S]*?<\/style>/gi, ' ');
-        const patterns = [
-            /data-attrid="[^"]*(?:ai|wa:\/description|overview)[^"]*"[^>]*>([\s\S]{25,2500}?)<\/div>/i,
-            /<div[^>]+class="[^"]*(?:WaaZC|mNfcNd|V3FYCf)[^"]*"[^>]*>([\s\S]{25,2500}?)<\/div>/i
-        ];
-        for (const re of patterns) {
-            const m = clean.match(re);
-            if (m && m[1]) {
-                const txt = m[1].replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
-                if (txt.length >= 25 && !/javascript|cookie|enable js/i.test(txt)) {
-                    return txt;
-                }
-            }
-        }
+    for (const k of GEMINI_SESSION_IDS.keys()) {
+        if (k.startsWith(`${chatJid}:`)) GEMINI_SESSION_IDS.delete(k);
     }
-    throw new Error('Google AI Search no direct snippet');
 }
 
-async function askGoogleGeminiFast({ userText, systemPrompt, history }) {
-    // Fast Google Gemini backend dengan dukungan penuh session history + custom prompt
-    const ctxText = history.length
-        ? `[Instruksi Sistem: ${systemPrompt}]\n\nRiwayat percakapan:\n${history.slice(-8).map((x) => `${x.role === 'user' ? 'User' : 'Asisten'}: ${x.content}`).join('\n')}\n\nUser: ${userText}\nAsisten:`
-        : `[Instruksi Sistem: ${systemPrompt}]\n\nUser: ${userText}`;
+const GEMINI_SESSION_IDS = (global._AUTOAI_GEMINI_SIDS = global._AUTOAI_GEMINI_SIDS || new Map());
+
+async function askGoogleGeminiDirect({ chatJid, senderJid, userText, systemPrompt, history }) {
+    const key = getSessionKey(chatJid, senderJid);
+    const savedSid = GEMINI_SESSION_IDS.get(key) || '';
+    // Jika belum ada native session_id (turn pertama atau setelah reset/ganti prompt),
+    // kirim system prompt + riwayat singkat agar karakter & konteks selalu terjaga.
+    const textPayload = savedSid
+        ? String(userText).slice(0, 1800)
+        : (history.length
+            ? `[Instruksi Sistem: ${systemPrompt}]\n\nRiwayat:\n${history.slice(-6).map((x) => `${x.role === 'user' ? 'User' : 'Asisten'}: ${x.content}`).join('\n')}\n\nUser: ${userText}`
+            : `[Instruksi Sistem: ${systemPrompt}]\n\nUser: ${userText}`);
+
+    const params = { text: textPayload.slice(0, 3200) };
+    if (savedSid) params.session_id = savedSid;
 
     const { data } = await axios.get('https://api.nexray.eu.cc/ai/gemini', {
-        params: { text: ctxText.slice(0, 3500) },
+        params,
         headers: { 'User-Agent': 'Mozilla/5.0' },
         timeout: 15000
     });
-    const out = data?.result?.text || data?.result || data?.response || '';
-    if (typeof out === 'string' && out.trim()) return out.trim();
-    throw new Error('Gemini fast empty response');
+
+    const resObj = data?.result;
+    if (resObj && typeof resObj === 'object') {
+        if (resObj.session_id) GEMINI_SESSION_IDS.set(key, String(resObj.session_id));
+        if (typeof resObj.text === 'string' && resObj.text.trim()) return resObj.text.trim();
+    }
+    if (typeof resObj === 'string' && resObj.trim()) return resObj.trim();
+    throw new Error(data?.message || 'Google Gemini tidak mengembalikan jawaban.');
 }
 
 async function generateAiReply({ chatJid, senderJid, userText }) {
     const cfg = getChatConfig(chatJid);
     const history = getSessionHistory(chatJid, senderJid);
-    const hasCustom = cfg.hasCustomPrompt || history.length > 0;
 
-    let reply = '';
-    // Jika tanpa custom prompt/riwayat -> coba Google AI Search (udm=50) terlebih dulu;
-    // jika butuh session/custom prompt atau Google udm=50 butuh JS -> langsung Google Gemini cepat (~1 detik)!
-    if (!hasCustom) {
-        try {
-            reply = await askGoogleAiSearch(userText);
-        } catch (_) {}
-    }
-    if (!reply) {
-        try {
-            reply = await askGoogleGeminiFast({
-                userText,
-                systemPrompt: cfg.prompt,
-                history
-            });
-        } catch (_) {
-            reply = await askGoogleAiSearch(userText);
-        }
-    }
+    const reply = await askGoogleGeminiDirect({
+        chatJid,
+        senderJid,
+        userText,
+        systemPrompt: cfg.prompt,
+        history
+    });
 
     appendSessionHistory(chatJid, senderJid, userText, reply);
     return reply;

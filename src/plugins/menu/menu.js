@@ -101,13 +101,41 @@ module.exports = {
             } else if (sub === 'digiflazz' || sub === 'dg' || sub === 'dgshop') {
                 await menureply(global.menudigiflazz || global.menuDigiflazz);
             } else if (sub === 'setupppob' || sub === 'digiflazzowner' || sub === 'ownerdigiflazz' || sub === 'dgowner' || sub === 'nokosowner' || sub === 'ownernokos') {
-                await menureply(global.menusetupppob || global.menudigiflazzowner);
+                const block = global.menusetupppob || global.menudigiflazzowner || (
+                    '`⌜ Menu Setup PPOB & Nokos ⌟`\n' +
+                    '> ◦ paneltoko 🅞\n> ◦ kelolaproduk 🅞\n> ◦ paymentgateway 🅞\n' +
+                    '> ◦ saldomeldapay 🅞\n> ◦ tarikmeldapay 🅞\n> ◦ cektarikmeldapay 🅞\n' +
+                    '> ◦ saldodigiflazz 🅞\n> ◦ aturprofit 🅞\n> ◦ sinkronproduk 🅞\n' +
+                    '> ◦ modedigiflazz 🅞\n> ◦ tampilantoko 🅞\n> ◦ rekaptransaksi 🅞\n' +
+                    '> ◦ tiketdeposit 🅞\n> ◦ cekipserver 🅞\n> ◦ infokonfig 🅞\n' +
+                    '> ◦ panelnokos 🅞\n> ◦ setapikeynokos 🅞\n> ◦ saldonokos 🅞\n' +
+                    '> ◦ profitnokos 🅞\n> ◦ depositnokos 🅞\n> ◦ modenokos 🅞\n> ◦ rekapnokos 🅞'
+                );
+                await menureply(block);
             } else if (sub === 'nokos' || sub === 'otp') {
-                await menureply(global.menunokos || global.menuNokos);
+                const block = global.menunokos || global.menuNokos || (
+                    '`⌜ Menu Nokos OTP ⌟`\n' +
+                    '> ◦ nokos\n> ◦ belinokos\n> ◦ layanannokos\n> ◦ negaranokos\n' +
+                    '> ◦ ceknokos\n> ◦ batalnokos\n> ◦ riwayatnokos'
+                );
+                await menureply(block);
             } else if (sub === 'gachanokos' || sub === 'zelapi' || sub === 'nokosgratis') {
-                await menureply(global.menugachanokos);
+                const block = global.menugachanokos || global.menuGachanokos || (
+                    '`⌜ Menu Gacha Nokos ⌟`\n' +
+                    '> ◦ gachanokos\n> ◦ cekotp\n> ◦ releasenokos\n> ◦ statzelapi'
+                );
+                await menureply(block);
             } else if (sub === 'update' || sub === 'fiturbaru' || sub === 'changelog' || sub === 'whatsnew') {
-                await menureply(global.menuupdate || global.menuUpdate);
+                const block = global.menuupdate || global.menuUpdate || (
+                    '`⌜ Menu Update Baru ⌟`\n' +
+                    '> ◦ rvo\n> ◦ toko\n> ◦ todo\n> ◦ nokos\n> ◦ pulsa\n> ◦ autoai\n' +
+                    '> ◦ saudio\n> ◦ ewallet\n> ◦ settema\n> ◦ tokenpln\n> ◦ pomodoro\n' +
+                    '> ◦ belinokos\n> ◦ mediadown\n> ◦ paketdata\n> ◦ topupgame\n' +
+                    '> ◦ gachanokos\n> ◦ statzelapi\n> ◦ buatvps 🅞\n> ◦ listvps 🅞\n' +
+                    '> ◦ gantifile 🅞\n> ◦ paneltoko 🅞\n> ◦ panelnokos 🅞\n' +
+                    '> ◦ kelolaproduk 🅞\n> ◦ paymentgateway 🅞'
+                );
+                await menureply(block);
             } else if (sub === 'all' || sub === 'allmenu' || sub === 'semua') {
                 let menuSent = false;
                 try {
