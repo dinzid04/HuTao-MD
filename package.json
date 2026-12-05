@@ -7,7 +7,7 @@
   "scripts": {
     "start": "node index.js --pairing-code",
     "start:termux": "bash termux-start.sh",
-    "prestart": "node -e \"const fs=require('fs'),cp=require('child_process');const pkg=JSON.parse(fs.readFileSync('package.json','utf8'));const miss=Object.keys(pkg.dependencies||{}).filter(m=>{try{require.resolve(m);return false;}catch{return true;}});if(miss.length){console.log('[Prestart] Modul belum lengkap ('+miss.join(', ')+'), menjalankan npm install...');cp.execSync('npm install --allow-git=all --no-audit --no-fund --fetch-retries=5',{stdio:'inherit'});}\"",
+    "prestart": "node -e \"const fs=require('fs'),cp=require('child_process');const pkg=JSON.parse(fs.readFileSync('package.json','utf8'));const miss=Object.keys(pkg.dependencies||{}).filter(m=>{try{require.resolve(m);return false;}catch{return true;}});if(miss.length){console.log('[Prestart] Modul belum lengkap ('+miss.join(', ')+'), menjalankan npm install...');cp.execSync('npm install --allow-git=all --no-audit --no-fund --fetch-retries=5',{stdio:'inherit'});}const optMiss=['sharp','canvas'].filter(m=>{try{require.resolve(m);return false;}catch{return true;}});if(optMiss.length){console.log('[Prestart] Memasang modul grafis ('+optMiss.join(', ')+')...');try{cp.execSync('npm install --no-save --no-audit --no-fund sharp',{stdio:'inherit'});}catch(_){}try{cp.execSync('npm install --no-save --no-audit --no-fund canvas',{stdio:'inherit'});}catch(_){}}\"",
     "install-deps": "npm install --allow-git=all --no-audit --no-fund --fetch-retries=5"
   },
   "engines": {

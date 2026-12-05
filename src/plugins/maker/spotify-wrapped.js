@@ -207,6 +207,11 @@ module.exports = {
                         ...s,
                         albumCover: covers[i]?.albumCover || null
                     }));
+                } else if (!userPhotoBuf) {
+                    const firstHit = await wrappedSvc.searchSpotifyTrack(`${songs[0].title} ${songs[0].artist}`).catch(() => null);
+                    if (firstHit?.albumCover) {
+                        songs[0].albumCover = firstHit.albumCover;
+                    }
                 }
             } else {
                 const rawQueries = (parts[0] || '').split(',').map((s) => s.trim()).filter(Boolean);

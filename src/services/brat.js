@@ -4,6 +4,29 @@ const path = require('path');
 const os = require('os');
 let createCanvas, loadImage;
 try { ({ createCanvas, loadImage } = require('canvas')); } catch (e) {}
+let sharpLib = null;
+try { sharpLib = require('sharp'); } catch (e) {}
+
+async function renderBratSharpFallback(text, bgColor = '#ffffff', textColor = '#000000') {
+    if (!sharpLib) throw new Error('Modul canvas dan sharp tidak tersedia di server.');
+    const safeText = String(text || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const words = safeText.split(/\s+/).filter(Boolean);
+    const lines = [];
+    let cur = '';
+    for (const w of words) {
+        if ((cur + ' ' + w).trim().length > 14 && cur) {
+            lines.push(cur);
+            cur = w;
+        } else {
+            cur = (cur + ' ' + w).trim();
+        }
+    }
+    if (cur) lines.push(cur);
+    const fsPx = Math.max(42, Math.min(96, Math.floor(380 / Math.max(1, lines.length))));
+    const tspans = lines.map((l, i) => `<text x="64" y="${110 + i * Math.round(fsPx * 1.15)}" font-family="DejaVu Sans, Arial, sans-serif" font-size="${fsPx}" font-weight="700" fill="${textColor}">${l}</text>`).join('');
+    const svg = Buffer.from(`<svg width="512" height="512" xmlns="http://www.w3.org/2000/svg"><rect width="512" height="512" fill="${bgColor}"/>${tspans}</svg>`);
+    return sharpLib(svg).png().toBuffer();
+}
 
 async function getBratBuffer(text) {
     try {
@@ -212,6 +235,17 @@ async function renderBratGura(text) {
         return renderBratCanvas(text, '#e0f7fa', '#006064');
     }
 
+    if (typeof createCanvas !== 'function' || typeof loadImage !== 'function') {
+        try {
+            const res = await axios.get(`https://aqul-brat.hf.space/?text=${encodeURIComponent(String(text || '').trim())}`, {
+                responseType: 'arraybuffer',
+                timeout: 20000
+            });
+            if (res.data && res.data.byteLength > 500) return Buffer.from(res.data);
+        } catch (_) {}
+        return renderBratSharpFallback(text, '#e0f7fa', '#006064');
+    }
+
     const img = await loadImage(buffer);
     const canvas = createCanvas(img.width, img.height);
     const ctx = canvas.getContext('2d');
@@ -256,6 +290,20 @@ async function renderBratGura(text) {
 }
 
 async function renderBratAnime(text) {
+    if (typeof createCanvas !== 'function' || typeof loadImage !== 'function') {
+        try {
+            const baseUrl = global.apiDinz;
+            const apiKey = global.ApikeyDinz;
+            if (baseUrl && apiKey) {
+                const r = await axios.get(`${baseUrl}/imagecreator/bratanime?apikey=${apiKey}&text=${encodeURIComponent(String(text || '').trim())}`, {
+                    responseType: 'arraybuffer',
+                    timeout: 20000
+                });
+                if (r.data && r.data.byteLength > 500) return Buffer.from(r.data);
+            }
+        } catch (_) {}
+        return getBratBuffer(text);
+    }
     try {
         const response = await axios.get('https://files.catbox.moe/19c4n5.png', {
             responseType: 'arraybuffer',

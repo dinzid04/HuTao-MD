@@ -301,7 +301,7 @@ if (autoMenus) {
         'ptv', 'yts', 'play', 'anime', 'chord', 'lirik', 'sfile', 'waifu', 'berita',
         'gimage', 'playch 🅞', 'asupan 🅟', 'happymod', 'pinterest', 'playstore',
         'playtiktok', 'tiktoksearch',
-        'wiki', 'kripto', 'nasa', 'detik', 'cookpad', 'mcpedl', 'hokchar'
+        'wiki', 'kripto', 'nasa', 'detik', 'cookpad', 'mcpedl', 'hokchar', 'bioskop', 'jadwalbioskop'
     ]);
 
     global.menustalk = buildMenuBlock('Menu Stalk', [
@@ -395,7 +395,7 @@ if (autoMenus) {
 
     global.menuupdate = buildMenuBlock('Menu Update Baru', [
         'profilenokos', 'deponokos', 'cekdeponokos', 'bataldeponokos',
-        'wrapped', 'spotifywrapped', 'ass 🅐', 'antistikersound 🅐',
+        'wrapped', 'spotifywrapped', 'bioskop', 'jadwalbioskop', 'ass 🅐', 'antistikersound 🅐',
         'dinzcdn', 'hd', 'remini', 'botstatus 🅞',
         'toko', 'topupgame', 'pulsa', 'paketdata', 'tokenpln', 'ewallet',
         'nokos', 'belinokos', 'gachanokos', 'statzelapi',

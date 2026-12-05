@@ -579,26 +579,61 @@ async function processSingleUpsert(Dinz, message, msg, store) {
                     }
                 }
 
-                const isSwgc = m.type === 'groupStatusMentionMessage' ||
+                const hasNestedMessageKey = (obj, targetKeys, depth = 0) => {
+                    if (!obj || typeof obj !== 'object' || depth > 5) return false;
+                    for (const k of Object.keys(obj)) {
+                        if (targetKeys.includes(k) && obj[k]) return true;
+                        if (obj[k] && typeof obj[k] === 'object' && hasNestedMessageKey(obj[k], targetKeys, depth + 1)) {
+                            return true;
+                        }
+                    }
+                    return false;
+                };
+
+                const isDirectGroupStatus =
+                    m.type === 'groupStatusMessageV2' ||
+                    m.type === 'groupStatusMessage' ||
+                    hasNestedMessageKey(m.message, ['groupStatusMessageV2', 'groupStatusMessage']);
+
+                const isSwgc = isDirectGroupStatus ||
+                               m.type === 'groupStatusMentionMessage' ||
                                Boolean(m.message?.groupStatusMentionMessage) ||
                                Boolean(m.message?.broadcastMessage) ||
                                m.msg?.contextInfo?.remoteJid === 'status@broadcast' ||
                                m.quoted?.chat === 'status@broadcast' ||
                                m.msg?.contextInfo?.participant === 'status@broadcast';
 
+                const deleteGroupStatusSafely = async () => {
+                    const delKey = {
+                        remoteJid: m.chat,
+                        fromMe: false,
+                        id: m.key.id,
+                        participant: m.key.participant || m.sender
+                    };
+                    try {
+                        await Dinz.sendMessage(m.chat, { delete: m.key });
+                    } catch (_) {}
+                    try {
+                        await Dinz.sendMessage(m.chat, { delete: delKey });
+                    } catch (_) {}
+                };
+
                 if (isSwgc) {
+                    const labelPelanggaran = isDirectGroupStatus
+                        ? 'Membuat Status Grup (SWGC)'
+                        : 'Membagikan Story/Status WA ke Grup';
                     if (groupData.antiswgc_kick === true || groupData.antiswgc === 'kick') {
-                        await Dinz.sendMessage(m.chat, { delete: m.key }).catch(() => {});
+                        await deleteGroupStatusSafely();
                         await Dinz.sendMessage(m.chat, {
-                            text: `\`⌜ Anti SWGC (Kick) ⌟\`\n> ◦ *User :* @${m.sender.split("@")[0]}\n> ◦ *Pelanggaran :* Membagikan Story/Status WA ke Grup\n> ◦ *Tindakan :* Pesan dihapus & Dikeluarkan dari grup`,
+                            text: `\`⌜ Anti SWGC (Kick) ⌟\`\n> ◦ *User :* @${m.sender.split("@")[0]}\n> ◦ *Pelanggaran :* ${labelPelanggaran}\n> ◦ *Tindakan :* Status dihapus & Dikeluarkan dari grup`,
                             mentions: [m.sender]
                         }).catch(() => {});
                         await Dinz.groupParticipantsUpdate(m.chat, [m.sender], 'remove').catch(() => {});
                         return;
                     } else if (groupData.antiswgc === true || groupData.antiswgc === 'delete') {
-                        await Dinz.sendMessage(m.chat, { delete: m.key }).catch(() => {});
+                        await deleteGroupStatusSafely();
                         await Dinz.sendMessage(m.chat, {
-                            text: `\`⌜ Anti SWGC (Delete) ⌟\`\n> ◦ *User :* @${m.sender.split("@")[0]}\n> ◦ *Pelanggaran :* Membagikan Story/Status WA ke Grup\n> ◦ *Tindakan :* Pesan otomatis dihapus`,
+                            text: `\`⌜ Anti SWGC (Delete) ⌟\`\n> ◦ *User :* @${m.sender.split("@")[0]}\n> ◦ *Pelanggaran :* ${labelPelanggaran}\n> ◦ *Tindakan :* Status grup otomatis dihapus`,
                             mentions: [m.sender]
                         }).catch(() => {});
                         return;

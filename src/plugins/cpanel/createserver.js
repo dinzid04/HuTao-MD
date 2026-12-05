@@ -44,10 +44,26 @@ module.exports = {
         if (!res.success) return Reply(res.message);
 
         const targetJid = targetNum + '@s.whatsapp.net';
+        const senderJid = m.sender;
         const teksAcc = `\`⌜ Sukses Buat Server [${res.serverVersion.toUpperCase()}] ⌟\`\n> ◦ Domain : *${res.domain}*\n> ◦ Server ID : *#${res.serverId}*\n> ◦ Username : *${res.username}*\n> ◦ Password : *${res.password}*\n> ◦ RAM : *${res.ramLabel}*\n> ◦ Masa Aktif : *${res.days} Hari*\n> ◦ Expired : *${res.expiredStr} WIB*\n\n> ◦ *Catatan :* ${res.detailText}`;
-        await Reply(teksAcc, [targetJid]);
-        if (targetJid !== m.sender) {
-            await Dinz.sendMessage(targetJid, { text: teksAcc }).catch(() => {});
+
+        if (m.isGroup) {
+            await Dinz.sendMessage(senderJid, { text: teksAcc }).catch(() => {});
+            if (targetJid && targetJid !== senderJid) {
+                await Dinz.sendMessage(targetJid, { text: teksAcc }).catch(() => {});
+            }
+            const groupNotice =
+                `\`⌜ Sukses Buat Server [${res.serverVersion.toUpperCase()}] ⌟\`\n` +
+                `> ◦ Server ID : *#${res.serverId}*\n` +
+                `> ◦ RAM : *${res.ramLabel}*\n` +
+                `> ◦ Masa Aktif : *${res.days} Hari*\n` +
+                `> 🔒 *Demi keamanan, data login panel telah dikirim ke Private Chat (DM)* @${senderJid.split('@')[0]}${targetJid !== senderJid ? ` & @${targetNum}` : ''}.`;
+            await Reply(groupNotice, [senderJid, targetJid]);
+        } else {
+            await Reply(teksAcc, [targetJid]);
+            if (targetJid !== senderJid) {
+                await Dinz.sendMessage(targetJid, { text: teksAcc }).catch(() => {});
+            }
         }
         return true;
     }

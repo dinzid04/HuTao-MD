@@ -17,6 +17,8 @@ module.exports = {
             '> ◦ deponokos\n' +
             '> ◦ wrapped\n' +
             '> ◦ spotifywrapped\n' +
+            '> ◦ bioskop\n' +
+            '> ◦ jadwalbioskop\n' +
             '> ◦ ass 🅐\n' +
             '> ◦ antistikersound 🅐\n' +
             '> ◦ dinzcdn\n' +

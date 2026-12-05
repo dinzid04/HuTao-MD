@@ -227,30 +227,68 @@ function fillTiledRect(ctx, tileImg, fallbackColor, x, y, w, h, tileSize = 40) {
     ctx.restore();
 }
 
+function ensureRenderModules() {
+    if (!canvasMod) {
+        try { canvasMod = require('canvas'); } catch (_) {}
+    }
+    if (!sharpMod) {
+        try { sharpMod = require('sharp'); } catch (_) {}
+    }
+    if (!canvasMod && !sharpMod) {
+        try {
+            const { execSync } = require('child_process');
+            execSync('npm install --no-save --no-audit --no-fund sharp', { stdio: 'ignore', timeout: 90000 });
+            sharpMod = require('sharp');
+        } catch (_) {}
+    }
+}
+
+function sanitizeDisplayText(str) {
+    return String(str || '')
+        .normalize('NFKC')
+        .replace(/[\u200B-\u200F\u202A-\u202E\uFE00-\uFE0F\u2060\uFEFF]/g, '')
+        .replace(/[“”„]/g, '"')
+        .replace(/[‘’‚]/g, "'")
+        .replace(/[–—]/g, '-')
+        .replace(/[^\x20-\x7E\xA0-\xFF]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
 function drawFixedText(ctx, text, x, y, maxWidth, fontSize, { weight = '600', color = '#ffffff', align = 'left' } = {}) {
-    const str = String(text || '').trim();
+    const str = sanitizeDisplayText(text);
     if (!str) return 0;
     const px = fontSize * SCALE;
+    const wNum = Number(weight) || (weight === 'bold' ? 700 : 600);
     ctx.font = `${weight} ${px}px ${FONT_STACK}`;
     ctx.textAlign = align;
     ctx.textBaseline = 'top';
     ctx.fillStyle = color;
     let out = str;
     if (ctx.measureText(out).width > maxWidth * SCALE) {
-        while (out.length > 2 && ctx.measureText(out + '…').width > maxWidth * SCALE) {
+        while (out.length > 2 && ctx.measureText(out + '...').width > maxWidth * SCALE) {
             out = out.slice(0, -1);
         }
-        out += '…';
+        out += '...';
     }
     const w = ctx.measureText(out).width;
+    if (wNum >= 700) {
+        ctx.save();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = (wNum >= 800 ? 0.045 : 0.028) * px;
+        ctx.lineJoin = 'round';
+        ctx.strokeText(out, x * SCALE, y * SCALE);
+        ctx.restore();
+    }
     ctx.fillText(out, x * SCALE, y * SCALE);
     return w / SCALE;
 }
 
 function drawWrappedFixedText(ctx, text, x, y, maxWidth, fontSize, lineHeight, { weight = '700', color = '#ffffff', maxLines = 2 } = {}) {
-    const str = String(text || '').trim();
+    const str = sanitizeDisplayText(text);
     if (!str) return;
     const px = fontSize * SCALE;
+    const wNum = Number(weight) || 700;
     ctx.font = `${weight} ${px}px ${FONT_STACK}`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
@@ -274,10 +312,18 @@ function drawWrappedFixedText(ctx, text, x, y, maxWidth, fontSize, lineHeight, {
     lines.slice(0, maxLines).forEach((ln, idx) => {
         let out = ln;
         if (ctx.measureText(out).width > maxWidth * SCALE) {
-            while (out.length > 2 && ctx.measureText(out + '…').width > maxWidth * SCALE) {
+            while (out.length > 2 && ctx.measureText(out + '...').width > maxWidth * SCALE) {
                 out = out.slice(0, -1);
             }
-            out += '…';
+            out += '...';
+        }
+        if (wNum >= 700) {
+            ctx.save();
+            ctx.strokeStyle = color;
+            ctx.lineWidth = (wNum >= 800 ? 0.045 : 0.03) * px;
+            ctx.lineJoin = 'round';
+            ctx.strokeText(out, x * SCALE, (y + idx * lineHeight) * SCALE);
+            ctx.restore();
         }
         ctx.fillText(out, x * SCALE, (y + idx * lineHeight) * SCALE);
     });
@@ -293,8 +339,8 @@ function escXml(str) {
 }
 
 function truncStr(str, max) {
-    const s = String(str || '').trim();
-    return s.length > max ? `${s.slice(0, max - 1)}…` : s;
+    const s = sanitizeDisplayText(str);
+    return s.length > max ? `${s.slice(0, max - 2)}...` : s;
 }
 
 function wrapXmlLines(str, maxChars, maxLines = 2) {
@@ -555,6 +601,7 @@ async function renderWrappedBackupSharp({ templateId, tpl, artists, songs, minut
 }
 
 async function renderWrappedBuffer(input = {}) {
+    ensureRenderModules();
     ensureCanvasFont();
     const templateId = resolveTemplateId(input.template);
     const tpl = TEMPLATES[templateId] || TEMPLATES.summary;
@@ -630,16 +677,16 @@ async function renderWrappedBuffer(input = {}) {
 
             artists.forEach((name, idx) => {
                 const y = 400.5 + idx * 22.22;
-                drawFixedText(ctx, String(idx + 1), 30, y, 16, 17, { weight: '600', color: txtCol });
-                drawFixedText(ctx, name, 47, y, 152, 17, { weight: '600', color: txtCol });
+                drawFixedText(ctx, String(idx + 1), 30, y, 16, 17, { weight: '700', color: txtCol });
+                drawFixedText(ctx, name, 47, y, 152, 17, { weight: '700', color: txtCol });
             });
             songs.forEach((s, idx) => {
                 const y = 400.5 + idx * 22.22;
-                drawFixedText(ctx, String(idx + 1), 210, y, 15, 17, { weight: '600', color: txtCol });
-                drawFixedText(ctx, s.title, 226, y, 148, 17, { weight: '600', color: txtCol });
+                drawFixedText(ctx, String(idx + 1), 210, y, 15, 17, { weight: '700', color: txtCol });
+                drawFixedText(ctx, s.title, 226, y, 148, 17, { weight: '700', color: txtCol });
             });
-            drawFixedText(ctx, minutes, 30.4, 564, 170, 29, { weight: '700', color: txtCol });
-            drawWrappedFixedText(ctx, genre, 210.4, 564, 160, 29, 32.6, { weight: '700', color: txtCol, maxLines: 2 });
+            drawFixedText(ctx, minutes, 30.4, 564, 170, 29, { weight: '800', color: txtCol });
+            drawWrappedFixedText(ctx, genre, 210.4, 564, 160, 29, 32.6, { weight: '800', color: txtCol, maxLines: 2 });
 
         } else if (templateId === 'summary2' || templateId === 'summary3') {
             const isDark = templateId === 'summary2';
