@@ -13,6 +13,7 @@ const { sendMainMenu, handleMenuCallback, collectTelegramMenus } = require('./me
 const { loadTelegramCustomPlugins, dispatchTelegramCommand } = require('./adapter');
 
 let running = false;
+let pollLoopActive = false;
 let pollOffset = 0;
 let activeApi = null;
 let botUsername = '';
@@ -139,29 +140,51 @@ async function handleUpdate(api, update) {
 }
 
 async function pollLoop() {
+    if (pollLoopActive) return;
+    pollLoopActive = true;
     let errBackoff = 2000;
-    while (running && activeApi) {
-        try {
-            const updates = await activeApi.getUpdates(pollOffset, 25);
-            errBackoff = 2000;
-            if (Array.isArray(updates) && updates.length) {
-                for (const upd of updates) {
-                    if (typeof upd.update_id === 'number') {
-                        pollOffset = Math.max(pollOffset, upd.update_id + 1);
+    let conflictCount = 0;
+    let conflictLogged = false;
+    try {
+        while (running && activeApi) {
+            try {
+                const updates = await activeApi.getUpdates(pollOffset, 25);
+                if (conflictLogged) {
+                    console.log(chalk.green('[Telegram] Polling pulih & kembali normal.'));
+                    conflictLogged = false;
+                }
+                conflictCount = 0;
+                errBackoff = 2000;
+                if (Array.isArray(updates) && updates.length) {
+                    for (const upd of updates) {
+                        if (typeof upd.update_id === 'number') {
+                            pollOffset = Math.max(pollOffset, upd.update_id + 1);
+                        }
+                        handleUpdate(activeApi, upd).catch(() => {});
                     }
-                    handleUpdate(activeApi, upd).catch(() => {});
+                }
+            } catch (err) {
+                const msg = String(err?.message || err);
+                if (err?.code === 409 || /terminated by other getUpdates/i.test(msg)) {
+                    conflictCount++;
+                    const waitSec = Math.min(120, 15 * conflictCount);
+                    if (!conflictLogged) {
+                        conflictLogged = true;
+                        console.warn(chalk.yellow(`[Telegram] Konflik polling (token dipakai instance lain) — mode jeda otomatis (${waitSec}s, tidak akan spam log).`));
+                    }
+                    // Coba hapus webhook sekali jika konflik pertama kali
+                    if (conflictCount === 1 && activeApi?.callJson) {
+                        await activeApi.callJson('deleteWebhook', { drop_pending_updates: false }).catch(() => {});
+                    }
+                    await new Promise((r) => setTimeout(r, waitSec * 1000));
+                } else {
+                    await new Promise((r) => setTimeout(r, errBackoff));
+                    errBackoff = Math.min(errBackoff * 1.5, 20000);
                 }
             }
-        } catch (err) {
-            const msg = String(err?.message || err);
-            if (err?.code === 409 || /terminated by other getUpdates/i.test(msg)) {
-                console.warn(chalk.yellow('[Telegram] Konflik polling (instance lain aktif) — menunggu 10 detik...'));
-                await new Promise((r) => setTimeout(r, 10000));
-            } else {
-                await new Promise((r) => setTimeout(r, errBackoff));
-                errBackoff = Math.min(errBackoff * 1.5, 20000);
-            }
         }
+    } finally {
+        pollLoopActive = false;
     }
 }
 
@@ -179,6 +202,10 @@ async function startTelegramBot() {
 
     const api = createTelegramApi(cfg.token);
     const me = await api.getMe();
+    // Pastikan tidak ada webhook aktif yang memicu 409 conflict dengan getUpdates
+    if (typeof api.callJson === 'function') {
+        await api.callJson('deleteWebhook', { drop_pending_updates: false }).catch(() => {});
+    }
     activeApi = api;
     botUsername = me.username || '';
     running = true;

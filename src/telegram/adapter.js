@@ -416,6 +416,7 @@ async function dispatchTelegramCommand({ api, message, command, args, text, used
         uploadTop4Top: uploaderSvc.uploadTop4Top,
         uploadCatbox: uploaderSvc.uploadCatbox,
         uploadQuax: uploaderSvc.uploadQuax,
+        uploadDinzCdn: uploaderSvc.uploadDinzCdn,
         uploadUguu: uploaderSvc.uploadUguu,
         uploadPixhost: uploaderSvc.uploadPixhost,
         uploadUniversalTourl: uploaderSvc.uploadUniversalTourl,

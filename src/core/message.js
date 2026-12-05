@@ -1064,16 +1064,74 @@ Dinz.sendMessage(jid, { contacts: { displayName: `${list.length} Kontak`, contac
 	}
 
 	Dinz.downloadMediaMessage = async (message) => {
-		try {
-			const msg = message.msg || message;
-			const mime = msg.mimetype || '';
-			const messageType = (message.type || mime.split('/')[0]).replace(/Message/gi, '');
-			const stream = await downloadContentFromMessage(msg, messageType);
-			let buffer = Buffer.from([]);
-			for await (const chunk of stream) {
-				buffer = Buffer.concat([buffer, chunk]);
+		const unwrapMediaObj = (obj) => {
+			let cur = obj?.msg || obj;
+			if (!cur || typeof cur !== 'object') return cur;
+			if (cur.viewOnceMessage?.message) cur = cur.viewOnceMessage.message;
+			if (cur.viewOnceMessageV2?.message) cur = cur.viewOnceMessageV2.message;
+			if (cur.viewOnceMessageV2Extension?.message) cur = cur.viewOnceMessageV2Extension.message;
+			if (cur.ephemeralMessage?.message) cur = cur.ephemeralMessage.message;
+			if (cur.documentWithCaptionMessage?.message) cur = cur.documentWithCaptionMessage.message;
+			const keys = Object.keys(cur);
+			const mediaKey = keys.find((k) => /(image|video|audio|sticker|document|ptv|audioSticker)Message$/i.test(k));
+			if (mediaKey && cur[mediaKey]) return cur[mediaKey];
+			return cur;
+		};
+
+		const resolveMediaType = (messageObj, msgObj) => {
+			const rawType = String(messageObj?.type || '').replace(/Message$/i, '');
+			if (/^audioSticker$/i.test(rawType)) return 'sticker';
+			if (/^(image|video|audio|sticker|document|ptv)$/i.test(rawType)) {
+				return rawType.toLowerCase() === 'ptv' ? 'video' : rawType.toLowerCase();
 			}
-			return buffer
+			const mime = String(msgObj?.mimetype || '').toLowerCase();
+			if (mime.includes('webp')) return 'sticker';
+			const prefix = mime.split('/')[0];
+			if (/^(image|video|audio|sticker)$/.test(prefix)) return prefix;
+			return 'document';
+		};
+
+		const streamToBuffer = async (msgObj, type) => {
+			const stream = await downloadContentFromMessage(msgObj, type);
+			const chunks = [];
+			for await (const chunk of stream) chunks.push(chunk);
+			return Buffer.concat(chunks);
+		};
+
+		try {
+			const msg = unwrapMediaObj(message);
+			if (!msg || (!msg.mediaKey && !msg.url && !msg.directPath)) {
+				throw new Error('Media tidak ditemukan atau sudah kedaluwarsa.');
+			}
+			const messageType = resolveMediaType(message, msg);
+			try {
+				return await streamToBuffer(msg, messageType);
+			} catch (firstErr) {
+				const errStr = String(firstErr?.message || firstErr || '');
+				const isDecryptOrExpired = /bad decrypt|1C800064|403|404|410|empty|corrupt|invalid/i.test(errStr);
+				// Fallback 1: coba tipe 'sticker' jika mime webp / audioSticker
+				if (messageType !== 'sticker' && /webp/i.test(String(msg.mimetype || ''))) {
+					try { return await streamToBuffer(msg, 'sticker'); } catch (_) {}
+				}
+				// Fallback 2: minta WhatsApp refresh/reupload mediaKey via updateMediaMessage jika ada full message key
+				if (isDecryptOrExpired && typeof Dinz.updateMediaMessage === 'function') {
+					try {
+						const fullKey = message?.key || (message?.id ? { remoteJid: message.chat, id: message.id, fromMe: message.fromMe, participant: message.sender } : null);
+						if (fullKey && fullKey.remoteJid && fullKey.id) {
+							const wrappedMsg = message?.message || { [`${messageType}Message`]: msg };
+							const updated = await Dinz.updateMediaMessage({ key: fullKey, message: wrappedMsg });
+							const refreshed = unwrapMediaObj(updated?.message || updated);
+							if (refreshed && (refreshed.mediaKey || refreshed.url)) {
+								return await streamToBuffer(refreshed, messageType);
+							}
+						}
+					} catch (_) {}
+				}
+				if (isDecryptOrExpired) {
+					throw new Error('Media sudah kedaluwarsa / tidak bisa didekripsi dari server WA. Silakan kirim ulang medianya lalu reply lagi.');
+				}
+				throw firstErr;
+			}
 		} catch (error) {
 			throw new Error(`Failed to download media: ${error.message}`);
 		}

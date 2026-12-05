@@ -153,6 +153,34 @@ async function uploadTop4Top(buffer, mimeType, generateFilename) {
     return null;
 }
 
+async function uploadDinzCdn(buffer, ext = 'png') {
+    const safeExt = ext && ext !== 'bin' ? ext : (detectExtFromBuffer(buffer) || 'dat');
+    const filename = 'upload_' + Date.now() + '.' + safeExt;
+    const form = new FormData();
+    form.append('file', buffer, { filename });
+
+    const res = await axios.post('https://cdn.dinzid.my.id/api/upload', form, {
+        headers: Object.assign({}, form.getHeaders(), { 'User-Agent': UA }),
+        maxBodyLength: Infinity,
+        maxContentLength: Infinity,
+        timeout: 30000,
+        validateStatus: () => true
+    });
+
+    const d = res.data;
+    const url =
+        (Array.isArray(d?.data) && d.data[0]?.result?.url) ||
+        d?.data?.result?.url ||
+        d?.data?.url ||
+        d?.result?.url ||
+        d?.url ||
+        '';
+    if (res.status >= 400 || !url || !/^https?:\/\//i.test(String(url))) {
+        throw new Error('DinzCDN error (' + res.status + '): ' + JSON.stringify(d || '').slice(0, 120));
+    }
+    return String(url).trim();
+}
+
 async function uploadCatboxPermanent(buffer, ext = 'png') {
     const safeExt = ext && ext !== 'bin' ? ext : (detectExtFromBuffer(buffer) || 'dat');
     const filename = 'upload_' + Date.now() + '.' + safeExt;
@@ -328,12 +356,12 @@ async function uploadUniversalTourl(buffer, mime = '', filename = '') {
     const generateFilename = (m) => 'upload_' + Date.now() + '.' + getMimeExt(m, filename, buffer);
 
     const providers = [
+        { name: 'DinzID CDN', fn: () => uploadDinzCdn(buffer, ext) },
         { name: 'Catbox.moe', fn: () => uploadCatboxPermanent(buffer, ext) },
-        { name: 'Uguu.se', fn: () => uploadUguu(buffer, ext) },
+        { name: 'Tmpfiles', fn: () => uploadTmpfiles(buffer, ext) },
         { name: 'Qu.ax', fn: () => uploadQuax(buffer, ext) },
-        { name: 'Pomf.lain.la', fn: () => uploadPomf(buffer, ext) },
         { name: 'Litterbox (72h)', fn: () => uploadLitterbox(buffer, ext) },
-        { name: 'Tmpfiles', fn: () => uploadTmpfiles(buffer, ext) }
+        { name: 'Pomf.lain.la', fn: () => uploadPomf(buffer, ext) }
     ];
     if (isImage) {
         providers.push({ name: 'Pixhost', fn: () => uploadPixhost(buffer, ext) });
@@ -345,6 +373,8 @@ async function uploadUniversalTourl(buffer, mime = '', filename = '') {
             return res && res.downloadUrl;
         }
     });
+    // Uguu.se selalu dijadikan fallback paling terakhir
+    providers.push({ name: 'Uguu.se', fn: () => uploadUguu(buffer, ext) });
 
     const errors = [];
     for (const provider of providers) {
@@ -365,6 +395,7 @@ async function uploadUniversalTourl(buffer, mime = '', filename = '') {
 module.exports = {
     getMimeExt,
     detectExtFromBuffer,
+    uploadDinzCdn,
     uploadTop4Top,
     uploadCatbox,
     uploadCatboxPermanent,
@@ -374,5 +405,6 @@ module.exports = {
     uploadPomf,
     uploadTmpfiles,
     uploadPixhost,
-    uploadUniversalTourl
+    uploadUniversalTourl,
+    uploadToCDN: uploadUniversalTourl
 };

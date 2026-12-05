@@ -1988,6 +1988,9 @@ _Ketik *kolam* untuk melihat kolammu atau *shop sell* untuk menjual hasil tangka
     },
 
     createDuel(chatId, challengerJid, targetJid) {
+        if (!global.rpgDuelSessions || typeof global.rpgDuelSessions !== 'object') {
+            global.rpgDuelSessions = {};
+        }
         const sessionKey = `${chatId}`;
         if (challengerJid === targetJid) return { success: false, message: `Gak bisa duel sama diri sendiri!` };
         if (global.rpgDuelSessions[sessionKey]) return { success: false, message: `Masih ada sesi duel yang sedang berlangsung di chat ini!` };
@@ -2008,6 +2011,9 @@ _Ketik *kolam* untuk melihat kolammu atau *shop sell* untuk menjual hasil tangka
 
     resolveDuel(chatId, responderJid, usersMap, action) {
         const sessionKey = `${chatId}`;
+        if (!global.rpgDuelSessions || typeof global.rpgDuelSessions !== 'object') {
+            global.rpgDuelSessions = {};
+        }
         const duel = global.rpgDuelSessions[sessionKey];
         if (!duel) return { success: false, message: `Tidak ada sesi duel aktif!` };
 

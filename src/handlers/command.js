@@ -31,7 +31,7 @@ const { HITORI_RPG, initRpgUser } = require('../services/rpg');
 const { CPANEL, initCpanelDb } = require('../services/cpanel');
 const { ISLAMIC_ENGINE } = require('../services/islamic');
 const { toVideo, toAudio, toPTT, toImage, toVideoFromSticker, toGif } = require('../utils/converter');
-const { uploadTop4Top, uploadCatbox, uploadQuax, uploadUguu, uploadPixhost, uploadUniversalTourl, getMimeExt } = require('../services/uploader');
+const { uploadDinzCdn, uploadTop4Top, uploadCatbox, uploadQuax, uploadUguu, uploadPixhost, uploadUniversalTourl, getMimeExt } = require('../services/uploader');
 const { formatFancyFont, getAllFancyFonts, FONT_MAPS } = require('../services/fancy-fonts');
 const { addPremiumUser, delPremiumUser, isPremiumUser, getPremiumList, formatRemainingTime } = require('../services/premium');
 const amRoles = require('../services/amroles');
@@ -947,6 +947,17 @@ const handler = async (Dinz, m, chatUpdate, store) => {
             }
         }
 
+        // Anti Sticker Sound: hapus otomatis stiker yang masuk daftar blacklist grup (jika bot admin)
+        if (!m.isBaileys && !m.fromMe && m.isGroup) {
+            try {
+                const assSvc = require('../services/antistikersound');
+                if (typeof assSvc.handleIncomingStickerSound === 'function') {
+                    const deletedAss = await assSvc.handleIncomingStickerSound(Dinz, m).catch(() => false);
+                    if (deletedAss) return;
+                }
+            } catch (_) {}
+        }
+
         // Auto Sticker Reaction ke nomor-nomor target (.sreact add / .sreact auto on)
         if (!m.isBaileys && !m.fromMe) {
             try {
@@ -984,6 +995,10 @@ const handler = async (Dinz, m, chatUpdate, store) => {
                     if (handledDg) return;
                 }
             } catch (_) {}
+        }
+
+        // Auto-AI: tangani teks maupun media (gambar, audio/VN, video, dokumen)
+        if (!isCmd && !m.isBaileys && !m.fromMe && (body || ['imageMessage', 'audioMessage', 'videoMessage', 'documentMessage'].includes(m.type))) {
             try {
                 const autoAiSvc = require('../services/autoai');
                 if (typeof autoAiSvc.handleAutoAiMessage === 'function') {
@@ -1056,7 +1071,7 @@ const handler = async (Dinz, m, chatUpdate, store) => {
                 downloadCapcut, downloadFacebook, downloadSpotify,
                 setAfk, HITORI_RPG, initRpgUser, CPANEL, initCpanelDb, ISLAMIC_ENGINE,
                 toVideo, toAudio, toPTT, toImage, toVideoFromSticker, toGif,
-                uploadTop4Top, uploadCatbox, uploadQuax, uploadUguu, uploadPixhost, uploadUniversalTourl, getMimeExt,
+                uploadDinzCdn, uploadTop4Top, uploadCatbox, uploadQuax, uploadUguu, uploadPixhost, uploadUniversalTourl, getMimeExt,
                 formatFancyFont, getAllFancyFonts, FONT_MAPS,
                 addPremiumUser, delPremiumUser, isPremiumUser, getPremiumList, formatRemainingTime,
                 amRoles, LoadDataBase

@@ -54,20 +54,20 @@ async function uploadToTmpfilesDirect(buf) {
 
 async function uploadBufferToReliableCdn(buf, ctx) {
     if (!Buffer.isBuffer(buf) || !buf.length) return '';
-    // 1. Primary CDN uploader bawaan bot
+    // 1. Primary Universal CDN uploader (DinzID CDN default -> Catbox -> Tmpfiles -> Qu.ax -> ... -> Uguu terakhir)
     try {
         const up = await uploadToCDN(buf, 'image/jpeg', `snow_${Date.now()}.jpg`);
         if (up?.url && /^https?:\/\//i.test(up.url)) return up.url;
     } catch (_) {}
-    // 2. Direct multi-provider (Uguu -> Catbox -> Tmpfiles)
-    for (const directFn of [uploadToUguuDirect, uploadToCatboxDirect, uploadToTmpfilesDirect]) {
+    // 2. Direct multi-provider (Catbox -> Tmpfiles -> Uguu paling terakhir)
+    for (const directFn of [uploadToCatboxDirect, uploadToTmpfilesDirect, uploadToUguuDirect]) {
         try {
             const url = await directFn(buf);
             if (url && /^https?:\/\//i.test(url)) return url;
         } catch (_) {}
     }
     // 3. Fallback helper dari ctx jika ada
-    for (const fn of [ctx?.uploadCatbox, ctx?.uploadUguu, ctx?.uploadQuax, ctx?.uploadUniversalTourl]) {
+    for (const fn of [ctx?.uploadDinzCdn, ctx?.uploadCatbox, ctx?.uploadQuax, ctx?.uploadUniversalTourl, ctx?.uploadUguu]) {
         if (typeof fn !== 'function') continue;
         try {
             const res = await fn(buf, 'image/jpeg');

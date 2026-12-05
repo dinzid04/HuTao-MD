@@ -1,4 +1,5 @@
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { execSync } = require('child_process');
 const readline = require('readline');
@@ -11,6 +12,7 @@ const NodeCache = require('node-cache');
 const {
     default: makeWASocket,
     useMultiFileAuthState,
+    makeCacheableSignalKeyStore,
     DisconnectReason,
     Browsers,
     makeInMemoryStore,
@@ -95,6 +97,12 @@ function installGracefulShutdown() {
                 const callEngine = require('../services/call-engine');
                 callEngine.stopBridgeProcess();
             } catch (_) {}
+            try {
+                const telegramBot = require('../telegram');
+                if (telegramBot && typeof telegramBot.stopTelegramBot === 'function') {
+                    telegramBot.stopTelegramBot();
+                }
+            } catch (_) {}
             console.log(chalk.green('[Shutdown] Database berhasil disimpan.'));
         } catch (e) {
             console.error(chalk.red('[Shutdown] Gagal menyimpan database:'), e.message);
@@ -115,6 +123,81 @@ function ensureRuntimeDirs() {
             if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
         } catch (_) {}
     }
+}
+
+function cleanupDiskSpace(aggressive = false) {
+    let removedFiles = 0;
+    const now = Date.now();
+    const maxAgeMs = aggressive ? 0 : 3 * 60 * 1000;
+
+    // 1. Bersihkan folder ./tmp
+    const tmpDirs = [path.join(process.cwd(), 'tmp')];
+    for (const dir of tmpDirs) {
+        try {
+            if (!fs.existsSync(dir)) continue;
+            for (const f of fs.readdirSync(dir)) {
+                const fp = path.join(dir, f);
+                try {
+                    const st = fs.statSync(fp);
+                    if (aggressive || (now - st.mtimeMs > maxAgeMs)) {
+                        fs.rmSync(fp, { recursive: true, force: true });
+                        removedFiles++;
+                    }
+                } catch (_) {}
+            }
+        } catch (_) {}
+    }
+
+    // 2. Bersihkan file sementara bot di os.tmpdir() (ffmpeg/sharp/webp/audio/dll)
+    try {
+        const sysTmp = os.tmpdir();
+        if (sysTmp && fs.existsSync(sysTmp)) {
+            for (const f of fs.readdirSync(sysTmp)) {
+                if (!/^(hutao|dinz|sticker|audio|video|ffmpeg|tmp-|upload_|wrapped_|ssweb)/i.test(f) && !/\.(webp|mp4|mp3|ogg|opus|png|jpg|jpeg|m4a|wav)$/i.test(f)) {
+                    continue;
+                }
+                const fp = path.join(sysTmp, f);
+                try {
+                    const st = fs.statSync(fp);
+                    if (st.isFile() && (aggressive || (now - st.mtimeMs > 10 * 60 * 1000))) {
+                        fs.unlinkSync(fp);
+                        removedFiles++;
+                    }
+                } catch (_) {}
+            }
+        }
+    } catch (_) {}
+
+    // 3. Jika darurat ENOSPC (aggressive), pangkas file sender-key/app-state lama di ./session (creds.json 100% AMAN!)
+    if (aggressive) {
+        try {
+            const sessDir = path.join(process.cwd(), 'session');
+            if (fs.existsSync(sessDir)) {
+                const files = fs.readdirSync(sessDir);
+                if (files.length > 600) {
+                    const oldLimit = 7 * 24 * 60 * 60 * 1000;
+                    for (const f of files) {
+                        if (f === 'creds.json' || f.startsWith('pre-key-')) continue;
+                        if (/^(sender-key-|app-state-sync-key-)/i.test(f)) {
+                            const fp = path.join(sessDir, f);
+                            try {
+                                const st = fs.statSync(fp);
+                                if (now - st.mtimeMs > oldLimit) {
+                                    fs.unlinkSync(fp);
+                                    removedFiles++;
+                                }
+                            } catch (_) {}
+                        }
+                    }
+                }
+            }
+        } catch (_) {}
+    }
+
+    if (aggressive && removedFiles > 0) {
+        console.log(chalk.cyan(`[DiskCleaner] Membersihkan ${removedFiles} file sementara untuk mencegah ENOSPC.`));
+    }
+    return removedFiles;
 }
 
 function ensureFfmpegPath() {
@@ -491,6 +574,10 @@ function recordSentBotMessage(msgId, message, sentMessageCache) {
         sentMessageCache.set(msgId, message);
     }
     if (message) {
+        global._baileysSentCache = global._baileysSentCache || new Map();
+        global._baileysSentCache.set(msgId, { msg: message, ts: Date.now() });
+    }
+    if (message) {
         try {
             const viewonceStore = require('../services/viewonce-store');
             viewonceStore.recordViewOnceMessage({ key: { id: msgId }, message });
@@ -632,10 +719,22 @@ function wrapQueuedSendMessage(sock, sentMessageCache, groupCache = null) {
 
     sock.sendMessage = async (jid, content, options) => {
         let targetJid = jid;
+        let sendOpts = options;
         if (typeof targetJid === 'string' && targetJid.endsWith('@lid')) {
             const lidDigits = targetJid.split('@')[0].split(':')[0].replace(/[^0-9]/g, '');
             if (lidDigits && global.lidMap && global.lidMap[lidDigits]) {
-                targetJid = `${global.lidMap[lidDigits]}@s.whatsapp.net`;
+                const mappedPnJid = `${global.lidMap[lidDigits]}@s.whatsapp.net`;
+                targetJid = mappedPnJid;
+                // Sinkronkan quoted.key.remoteJid agar tidak terjadi LID/PN mismatch yang memicu "Menunggu pesan" di PC
+                if (sendOpts && sendOpts.quoted && sendOpts.quoted.key && sendOpts.quoted.key.remoteJid === jid) {
+                    sendOpts = {
+                        ...sendOpts,
+                        quoted: {
+                            ...sendOpts.quoted,
+                            key: { ...sendOpts.quoted.key, remoteJid: mappedPnJid }
+                        }
+                    };
+                }
             }
         }
         const safeContent = sanitizeMessagePayload(content);
@@ -683,10 +782,10 @@ function wrapQueuedSendMessage(sock, sentMessageCache, groupCache = null) {
                     }
                 };
                 try {
-                    sent = await trySendWithTransientRetry(options);
+                    sent = await trySendWithTransientRetry(sendOpts);
                 } catch (firstErr) {
-                    if (options && options.quoted) {
-                        const { quoted, ...restOpts } = options;
+                    if (sendOpts && sendOpts.quoted) {
+                        const { quoted, ...restOpts } = sendOpts;
                         sent = await trySendWithTransientRetry(restOpts);
                     } else {
                         throw firstErr;
@@ -717,6 +816,7 @@ async function startBot() {
 
 async function _startBotInner() {
     ensureRuntimeDirs();
+    cleanupDiskSpace(false);
     ensureFfmpegPath();
     await initMainDatabase();
 
@@ -836,20 +936,33 @@ async function _startBotInner() {
         } catch (_) {}
     };
 
+    const silentLogger = pino({ level: 'silent' });
+    const cachedAuth = (typeof makeCacheableSignalKeyStore === 'function' && state?.keys)
+        ? { creds: state.creds, keys: makeCacheableSignalKeyStore(state.keys, silentLogger) }
+        : state;
+
     const sock = makeWASocket({
         version,
         printQRInTerminal: false,
-        logger: pino({ level: 'silent' }),
-        auth: state,
+        logger: silentLogger,
+        auth: cachedAuth,
         browser: browserProfile,
         generateHighQualityLinkPreview: false,
         markOnlineOnConnect: false,
         syncFullHistory: false,
         fireInitQueries: true,
-        retryRequestDelayMs: 500,
-        maxMsgRetryCount: 4,
+        retryRequestDelayMs: 250,
+        maxMsgRetryCount: 5,
         msgRetryCounterCache,
         userDevicesCache,
+        cachedGroupMetadata: async (jid) => {
+            try {
+                if (typeof sock?.safeGroupMetadata === 'function') {
+                    return await sock.safeGroupMetadata(jid);
+                }
+            } catch (_) {}
+            return undefined;
+        },
         getMessage: async (key) => {
             try {
                 if (!key || !key.id) return undefined;
@@ -857,8 +970,10 @@ async function _startBotInner() {
                 if (cached) return cached;
                 const relayHit = global._baileysSentCache?.get(key.id);
                 if (relayHit?.msg) return relayHit.msg;
-                const loaded = await store.loadMessage(key.remoteJid, key.id);
-                if (loaded?.message) return loaded.message;
+                if (key.remoteJid) {
+                    const loaded = await store.loadMessage(key.remoteJid, key.id);
+                    if (loaded?.message) return loaded.message;
+                }
                 const rawDigits = String(key.remoteJid || '').split('@')[0].split(':')[0].replace(/[^0-9]/g, '');
                 if (rawDigits) {
                     const altJids = [];
@@ -867,6 +982,13 @@ async function _startBotInner() {
                     for (const alt of altJids) {
                         const altLoaded = await store.loadMessage(alt, key.id);
                         if (altLoaded?.message) return altLoaded.message;
+                    }
+                }
+                // Fallback scan cepat lintas chat di store.messages jika remoteJid berbeda format (@lid vs @s.whatsapp.net)
+                if (store?.messages) {
+                    for (const jidKey of Object.keys(store.messages)) {
+                        const hit = store.messages[jidKey]?.dict?.[key.id];
+                        if (hit?.message) return hit.message;
                     }
                 }
             } catch (_) {}
@@ -1144,9 +1266,15 @@ async function _startBotInner() {
                 if (!global._agyRuntimeHooked) {
                     global._agyRuntimeHooked = true;
                     process.on('uncaughtException', (err) => {
+                        if (/ENOSPC/i.test(String(err?.code || err?.message || ''))) {
+                            try { cleanupDiskSpace(true); } catch (_) {}
+                        }
                         try { agyBridge.reportRuntimeError(global.socket, err, 'uncaughtException'); } catch (_) {}
                     });
                     process.on('unhandledRejection', (reason) => {
+                        if (/ENOSPC/i.test(String(reason?.code || reason?.message || reason || ''))) {
+                            try { cleanupDiskSpace(true); } catch (_) {}
+                        }
                         try { agyBridge.reportRuntimeError(global.socket, reason, 'unhandledRejection'); } catch (_) {}
                     });
                 }
@@ -1207,22 +1335,10 @@ async function _startBotInner() {
                     global._baileysSentCache.delete(k);
                 }
             }
-            const tmpDir = path.join(process.cwd(), 'tmp');
-            if (fs.existsSync(tmpDir)) {
-                const now = Date.now();
-                for (const f of fs.readdirSync(tmpDir)) {
-                    const fp = path.join(tmpDir, f);
-                    try {
-                        const st = fs.statSync(fp);
-                        if (now - st.mtimeMs > 15 * 60 * 1000) {
-                            fs.rmSync(fp, { recursive: true, force: true });
-                        }
-                    } catch (_) {}
-                }
-            }
+            cleanupDiskSpace(false);
             if (typeof global.gc === 'function') global.gc();
         } catch (_) {}
-    }, 5 * 60 * 1000);
+    }, 3 * 60 * 1000);
     if (typeof global._mainStorePruneTimer.unref === 'function') global._mainStorePruneTimer.unref();
 
 function isWsOpen(sock) {

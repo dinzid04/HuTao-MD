@@ -570,7 +570,6 @@ async function convertAnimatedToStickerWebp(rawBuf, inputExt = 'gif') {
                     '-q:v', String(prof.q),
                     '-preset', 'default',
                     '-an',
-                    '-vsync', '0',
                     '-t', String(prof.maxSec),
                     outPath
                 ];

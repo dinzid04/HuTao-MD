@@ -74,9 +74,7 @@ async function videoToWebp(media) {
                 "00:00:05",
                 "-preset",
                 "default",
-                "-an",
-                "-vsync",
-                "0"
+                "-an"
             ])
             .toFormat("webp")
             .save(tmpFileOut)

@@ -300,82 +300,84 @@ async function fetchRemoteUpdateInfo() {
 
 function formatUpdateCaption(info, { mode = 'check', result = null, usedPrefix = '.' } = {}) {
     const cl = info.changelog || {};
-    const added = Array.isArray(cl.added) ? cl.added.filter(Boolean) : [];
-    const fixed = Array.isArray(cl.fixed) ? cl.fixed.filter(Boolean) : [];
-    const changed = Array.isArray(cl.changed) ? cl.changed.filter(Boolean) : [];
+    const trimItem = (s, max = 95) => {
+        const clean = String(s || '').replace(/\s+/g, ' ').trim();
+        return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
+    };
+    const added = (Array.isArray(cl.added) ? cl.added : []).filter(Boolean).map((x) => trimItem(x));
+    const fixed = (Array.isArray(cl.fixed) ? cl.fixed : []).filter(Boolean).map((x) => trimItem(x));
+    const changed = (Array.isArray(cl.changed) ? cl.changed : []).filter(Boolean).map((x) => trimItem(x));
 
     const headerMap = {
-        notify: '`🔔 UPDATE SC TERSEDIA!`',
-        check: info.hasUpdate ? '`📦 CEK UPDATE SCRIPT`' : '`✅ SCRIPT SUDAH TERBARU`',
-        applying: '`⏳ MEMPERBARUI SCRIPT...`',
-        done: '`✅ UPDATE SC BERHASIL!`'
+        notify: '🔔 *UPDATE SC TERSEDIA!*',
+        check: info.hasUpdate ? '📦 *CEK UPDATE SCRIPT*' : '✅ *SCRIPT SUDAH TERBARU*',
+        applying: '⏳ *MEMPERBARUI SCRIPT...*',
+        done: '✅ *UPDATE SC BERHASIL!*'
     };
 
     const lines = [
-        headerMap[mode] || '`📦 UPDATE SCRIPT`',
-        `> ◦ *Repo :* github.com/${info.repo} (${info.branch})`,
-        `> ◦ *Versi :* v${info.localVersion} ➔ *v${info.remoteVersion}*`,
-        `> ◦ *Commit :* \`${info.shortLocal}\` ➔ \`${info.shortRemote}\``
+        headerMap[mode] || '📦 *UPDATE SCRIPT*',
+        '────────────────────',
+        `• *Versi :* v${info.localVersion} ➔ *v${info.remoteVersion}*`,
+        `• *Commit :* \`${info.shortLocal}\` ➔ \`${info.shortRemote}\``
     ];
 
-    if (cl.summary) {
-        lines.push(`> ◦ *Ringkasan :* ${cl.summary}`);
-    }
     if (info.commitDate) {
         try {
             const d = new Date(info.commitDate);
-            lines.push(`> ◦ *Tanggal :* ${d.toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB`);
+            lines.push(`• *Tanggal :* ${d.toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB`);
         } catch (_) {}
+    }
+    if (cl.summary) {
+        lines.push(`• *Info :* ${trimItem(cl.summary, 110)}`);
     }
 
     if (added.length > 0) {
-        lines.push('', '*✨ Fitur Baru:*');
-        for (const item of added) lines.push(`> • ${item}`);
+        lines.push('', '✨ *Fitur Baru:*');
+        added.slice(0, 8).forEach((item, i) => lines.push(`${i + 1}. ${item}`));
     }
     if (fixed.length > 0) {
-        lines.push('', '*🔧 Fitur Diperbaiki:*');
-        for (const item of fixed) lines.push(`> • ${item}`);
+        lines.push('', '🔧 *Perbaikan:*');
+        fixed.slice(0, 8).forEach((item, i) => lines.push(`${i + 1}. ${item}`));
     }
     if (changed.length > 0) {
-        lines.push('', '*⚡ Peningkatan Lainnya:*');
-        for (const item of changed) lines.push(`> • ${item}`);
+        lines.push('', '⚡ *Peningkatan:*');
+        changed.slice(0, 6).forEach((item, i) => lines.push(`${i + 1}. ${item}`));
     }
 
     if (Array.isArray(info.commits) && info.commits.length > 0) {
-        lines.push('', '*📝 Log Commit Terbaru:*');
-        for (const c of info.commits.slice(0, 5)) {
-            lines.push(`> ◦ \`${c.sha}\` ${c.message}`);
+        lines.push('', '📝 *Commit Terbaru:*');
+        for (const c of info.commits.slice(0, 3)) {
+            lines.push(`• \`${c.sha}\` ${trimItem(c.message, 65)}`);
         }
     }
 
     if (mode === 'done' && result) {
         lines.push(
             '',
-            '*🛡️ Hasil Pembaruan & Proteksi:*',
-            `> ◦ *File Diperbarui :* ${result.updatedCount} file`,
-            `> ◦ *File Dilindungi :* ${result.skippedCount} file (settings.js, data/, session/, assets/media/ aman)`,
-            `> ◦ *Renamean Bot :* ${result.brandPreserved ? `Tetap aman (${result.brandLabel})` : 'Tetap aman (default)'}`,
-            `> ◦ *NPM Install :* ${result.npmRan ? 'Dependencies baru terpasang' : 'Tidak ada dependency baru'}`
+            '🛡️ *Ringkasan Update:*',
+            `• File diperbarui : ${result.updatedCount} file`,
+            `• File dilindungi : ${result.skippedCount} file (data & rename aman)`,
+            `• NPM Install : ${result.npmRan ? 'Terpasang' : 'Tidak perlu'}`
         );
         if (result.addedSettingsKeys && result.addedSettingsKeys.length > 0) {
-            lines.push(`> ◦ *Key Baru di settings.js :* ${result.addedSettingsKeys.join(', ')}`);
+            lines.push(`• Key baru : ${result.addedSettingsKeys.join(', ')}`);
         }
-        lines.push('', '_Bot akan restart otomatis dalam 3 detik untuk memuat update terbaru..._');
+        lines.push('', '_Bot restart otomatis dalam 3 detik..._');
     } else if (mode === 'notify') {
         lines.push(
             '',
-            `💡 Ketik \`${usedPrefix}updatesc\` untuk update otomatis langsung di panel (renamean & data tetap aman!).`,
-            `🔕 Matikan notif otomatis: \`${usedPrefix}notifupdate off\``
+            '────────────────────',
+            `💡 Update: \`${usedPrefix}updatesc\` (data & rename aman)`,
+            `🔕 Matikan notif: \`${usedPrefix}notifupdate off\``
         );
     } else if (mode === 'check') {
-        if (info.hasUpdate) {
-            lines.push(
-                '',
-                `💡 Ketik \`${usedPrefix}updatesc\` untuk langsung mengupdate SC ini tanpa menghapus renamean & data kamu.`
-            );
-        } else {
-            lines.push('', `ℹ️ Tidak ada update baru. Ketik \`${usedPrefix}updatesc force\` jika ingin sinkron ulang paksa.`);
-        }
+        lines.push(
+            '',
+            info.hasUpdate
+                ? `💡 Ketik \`${usedPrefix}updatesc\` untuk langsung update.`
+                : `ℹ️ Sudah versi terbaru. Paksa sinkron: \`${usedPrefix}updatesc force\``
+        );
     }
 
     return lines.join('\n');

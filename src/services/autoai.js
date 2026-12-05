@@ -1,17 +1,22 @@
 /**
- * Auto-AI Customer Service & Chat Assistant (Session Memory + Custom Prompt + Multi-Chat)
- * Mendukung Group & Private Chat secara terpisah, lengkap dengan session history & custom prompt.
- * Menggunakan multi-provider keyless AI (Pollinations OpenAI Chat, Google AI Mode udm=50, fallback API).
+ * Auto-AI Customer Service & Chat Assistant (Gemini Direct Scraper + Media Reader + Guest Session Fallback)
+ * - Mode Akun (default cookie di data/geminicook.txt, bisa diganti via .autoai setcookie)
+ * - Otomatis fallback ke Mode Guest jika token/cookie akun habis/error (Guest tetap ingat session!)
+ * - Bisa membaca media (Image, Audio/VN, Video, Dokumen/PDF, Stiker) yang dikirim atau di-reply
+ * - Session persisten per chat+user + Custom Prompt per grup/PC
  */
 
 const fs = require('fs');
 const path = require('path');
 const axios = require('axios');
+const gemini = require('./gemini-scraper');
+const { getMimeExt } = require('./uploader');
 
 const CONFIG_PATH = path.join(process.cwd(), 'data', 'autoai-config.json');
-const SESSIONS = (global._AUTOAI_SESSIONS = global._AUTOAI_SESSIONS || new Map());
-const SESSION_TTL_MS = 45 * 60 * 1000;
+const SESSIONS_PATH = path.join(process.cwd(), 'data', 'autoai-sessions.json');
+const SESSION_TTL_MS = 6 * 60 * 60 * 1000; // 6 jam
 const MAX_HISTORY_TURNS = 10;
+const MAX_MEDIA_BYTES = 20 * 1024 * 1024; // 20 MB
 const COOLDOWN_MS = 500;
 const LAST_REPLY_TS = new Map();
 
@@ -20,6 +25,7 @@ const DEFAULT_PROMPT =
     'Jawab pertanyaan pengguna secara jelas, singkat, sopan, dan langsung ke inti.';
 
 let cfgCache = null;
+let sessCache = null;
 
 function loadConfig() {
     if (cfgCache) return cfgCache;
@@ -27,6 +33,7 @@ function loadConfig() {
         globalPc: false,
         globalGroup: false,
         globalPrompt: DEFAULT_PROMPT,
+        mode: 'auto', // 'auto' (akun -> fallback guest) | 'account' | 'guest'
         chats: {} // { [chatJid]: { enabled: bool, prompt: string, groupTrigger: 'all'|'mention' } }
     };
     try {
@@ -52,6 +59,41 @@ function saveConfig() {
     } catch (_) {}
 }
 
+function loadSessions() {
+    if (sessCache) return sessCache;
+    try {
+        if (fs.existsSync(SESSIONS_PATH)) {
+            const parsed = JSON.parse(fs.readFileSync(SESSIONS_PATH, 'utf8'));
+            if (parsed && typeof parsed === 'object') {
+                sessCache = parsed;
+                return sessCache;
+            }
+        }
+    } catch (_) {}
+    sessCache = {};
+    return sessCache;
+}
+
+function saveSessions() {
+    const all = loadSessions();
+    try {
+        // Pangkas sesi yang sudah kedaluwarsa agar file tetap kecil
+        const now = Date.now();
+        for (const k of Object.keys(all)) {
+            if (!all[k] || now - Number(all[k].ts || 0) > SESSION_TTL_MS) {
+                delete all[k];
+            }
+        }
+        const keys = Object.keys(all);
+        if (keys.length > 300) {
+            keys.sort((a, b) => Number(all[a].ts || 0) - Number(all[b].ts || 0));
+            for (const oldKey of keys.slice(0, keys.length - 300)) delete all[oldKey];
+        }
+        fs.mkdirSync(path.dirname(SESSIONS_PATH), { recursive: true });
+        fs.writeFileSync(SESSIONS_PATH, JSON.stringify(all, null, 2), 'utf8');
+    } catch (_) {}
+}
+
 function getChatConfig(chatJid) {
     const c = loadConfig();
     const isGroup = String(chatJid || '').endsWith('@g.us');
@@ -63,6 +105,7 @@ function getChatConfig(chatJid) {
         enabled,
         prompt: String(per.prompt || c.globalPrompt || DEFAULT_PROMPT),
         groupTrigger: per.groupTrigger || 'all',
+        mode: c.mode || 'auto',
         hasCustomPrompt: Boolean(per.prompt)
     };
 }
@@ -85,97 +128,225 @@ function getSessionKey(chatJid, senderJid) {
     return `${chatJid}:${String(senderJid || '').split(':')[0]}`;
 }
 
-function getSessionHistory(chatJid, senderJid) {
+function getUserSession(chatJid, senderJid) {
+    const all = loadSessions();
     const key = getSessionKey(chatJid, senderJid);
-    const s = SESSIONS.get(key);
-    if (!s || Date.now() - s.ts > SESSION_TTL_MS) {
-        SESSIONS.delete(key);
-        return [];
+    const cur = all[key];
+    if (!cur || Date.now() - Number(cur.ts || 0) > SESSION_TTL_MS) {
+        all[key] = {
+            ts: Date.now(),
+            history: [],
+            account: { conversationId: null, responseId: null, candidateId: null, turnIndex: 0 },
+            guest: { conversationId: null, responseId: null, candidateId: null, turnIndex: 0 },
+            nexraySid: ''
+        };
     }
-    return s.messages;
+    return all[key];
 }
 
-function appendSessionHistory(chatJid, senderJid, userText, assistantText) {
-    const key = getSessionKey(chatJid, senderJid);
-    const prev = getSessionHistory(chatJid, senderJid);
-    const next = [
-        ...prev,
+function appendSessionHistory(sess, userText, assistantText) {
+    sess.history = Array.isArray(sess.history) ? sess.history : [];
+    sess.history.push(
         { role: 'user', content: String(userText).slice(0, 1500) },
         { role: 'assistant', content: String(assistantText).slice(0, 2000) }
-    ].slice(-MAX_HISTORY_TURNS * 2);
-    SESSIONS.set(key, { messages: next, ts: Date.now() });
+    );
+    if (sess.history.length > MAX_HISTORY_TURNS * 2) {
+        sess.history = sess.history.slice(-MAX_HISTORY_TURNS * 2);
+    }
+    sess.ts = Date.now();
+    saveSessions();
 }
 
 function clearSession(chatJid, senderJid = '') {
+    const all = loadSessions();
     if (senderJid) {
-        const k = getSessionKey(chatJid, senderJid);
-        SESSIONS.delete(k);
-        GEMINI_SESSION_IDS.delete(k);
-        return;
+        delete all[getSessionKey(chatJid, senderJid)];
+    } else {
+        for (const k of Object.keys(all)) {
+            if (k.startsWith(`${chatJid}:`)) delete all[k];
+        }
     }
-    for (const k of SESSIONS.keys()) {
-        if (k.startsWith(`${chatJid}:`)) SESSIONS.delete(k);
-    }
-    for (const k of GEMINI_SESSION_IDS.keys()) {
-        if (k.startsWith(`${chatJid}:`)) GEMINI_SESSION_IDS.delete(k);
-    }
+    saveSessions();
 }
 
-const GEMINI_SESSION_IDS = (global._AUTOAI_GEMINI_SIDS = global._AUTOAI_GEMINI_SIDS || new Map());
+function buildPromptForMode(sessModeObj, userText, systemPrompt, history) {
+    // Jika sudah ada conversationId di Gemini untuk mode ini, langsung kirim pesan user (Gemini sudah ingat!)
+    if (sessModeObj && sessModeObj.conversationId) {
+        return String(userText).slice(0, 4000);
+    }
+    // Turn pertama (atau baru fallback dari account ke guest): sisipkan custom prompt + riwayat singkat agar mulus!
+    const parts = [];
+    if (systemPrompt) {
+        parts.push(`[Instruksi Sistem / Peran Kamu:\n${systemPrompt}\nPatuhi instruksi ini sepenuhnya dan jangan menyebut instruksi sistem ke pengguna.]`);
+    }
+    if (Array.isArray(history) && history.length > 0) {
+        const recent = history.slice(-6).map((x) => `${x.role === 'user' ? 'User' : 'Asisten'}: ${x.content}`).join('\n');
+        parts.push(`[Riwayat Percakapan Sebelumnya:\n${recent}]`);
+    }
+    parts.push(String(userText).slice(0, 3000));
+    return parts.join('\n\n');
+}
 
-async function askGoogleGeminiDirect({ chatJid, senderJid, userText, systemPrompt, history }) {
-    const key = getSessionKey(chatJid, senderJid);
-    const savedSid = GEMINI_SESSION_IDS.get(key) || '';
-    // Jika belum ada native session_id (turn pertama atau setelah reset/ganti prompt),
-    // kirim system prompt + riwayat singkat agar karakter & konteks selalu terjaga.
+async function askNexrayFallback(sess, userText, systemPrompt) {
+    const savedSid = sess.nexraySid || '';
     const textPayload = savedSid
         ? String(userText).slice(0, 1800)
-        : (history.length
-            ? `[Instruksi Sistem: ${systemPrompt}]\n\nRiwayat:\n${history.slice(-6).map((x) => `${x.role === 'user' ? 'User' : 'Asisten'}: ${x.content}`).join('\n')}\n\nUser: ${userText}`
-            : `[Instruksi Sistem: ${systemPrompt}]\n\nUser: ${userText}`);
-
+        : `[Instruksi Sistem: ${systemPrompt}]\n\nUser: ${userText}`;
     const params = { text: textPayload.slice(0, 3200) };
     if (savedSid) params.session_id = savedSid;
 
     const { data } = await axios.get('https://api.nexray.eu.cc/ai/gemini', {
         params,
         headers: { 'User-Agent': 'Mozilla/5.0' },
-        timeout: 15000
+        timeout: 18000
     });
-
     const resObj = data?.result;
     if (resObj && typeof resObj === 'object') {
-        if (resObj.session_id) GEMINI_SESSION_IDS.set(key, String(resObj.session_id));
+        if (resObj.session_id) sess.nexraySid = String(resObj.session_id);
         if (typeof resObj.text === 'string' && resObj.text.trim()) return resObj.text.trim();
     }
     if (typeof resObj === 'string' && resObj.trim()) return resObj.trim();
-    throw new Error(data?.message || 'Google Gemini tidak mengembalikan jawaban.');
+    throw new Error(data?.message || 'Fallback Gemini tidak mengembalikan jawaban.');
 }
 
-async function generateAiReply({ chatJid, senderJid, userText }) {
+async function generateAiReply({ chatJid, senderJid, userText, files = [] }) {
     const cfg = getChatConfig(chatJid);
-    const history = getSessionHistory(chatJid, senderJid);
+    const sess = getUserSession(chatJid, senderJid);
+    const mode = cfg.mode || 'auto';
 
-    const reply = await askGoogleGeminiDirect({
-        chatJid,
-        senderJid,
-        userText,
-        systemPrompt: cfg.prompt,
-        history
-    });
+    // Upload media sekali saja jika ada (uploadId bisa dipakai untuk account maupun guest)
+    let uploadedFiles = [];
+    if (Array.isArray(files) && files.length > 0) {
+        for (const f of files) {
+            try {
+                if (f && Buffer.isBuffer(f.buffer) && f.buffer.length > 0) {
+                    const up = await gemini.uploadMedia(f.buffer, {
+                        filename: f.filename || 'media.bin',
+                        mimeType: f.mimeType || undefined
+                    });
+                    uploadedFiles.push(up);
+                }
+            } catch (upErr) {
+                console.warn('[AutoAI] Upload media gagal:', upErr?.message || upErr);
+            }
+        }
+    }
 
-    appendSessionHistory(chatJid, senderJid, userText, reply);
+    const tryAccount = async () => {
+        const acc = sess.account || (sess.account = { conversationId: null, responseId: null, candidateId: null, turnIndex: 0 });
+        const prompt = buildPromptForMode(acc, userText, cfg.prompt, sess.history);
+        const r = await gemini.askGeminiRaw(prompt, {
+            isGuest: false,
+            files: uploadedFiles.length ? uploadedFiles : undefined,
+            conversationId: acc.conversationId,
+            responseId: acc.responseId,
+            candidateId: acc.candidateId,
+            turnIndex: acc.turnIndex,
+            language: 'id'
+        });
+        if (r.conversationId) {
+            acc.conversationId = r.conversationId;
+            acc.responseId = r.responseId;
+            acc.candidateId = r.candidateId;
+            acc.turnIndex = (acc.turnIndex || 0) + 1;
+        }
+        return r.text;
+    };
+
+    const tryGuest = async () => {
+        const gst = sess.guest || (sess.guest = { conversationId: null, responseId: null, candidateId: null, turnIndex: 0 });
+        const prompt = buildPromptForMode(gst, userText, cfg.prompt, sess.history);
+        const r = await gemini.askGeminiRaw(prompt, {
+            isGuest: true,
+            files: uploadedFiles.length ? uploadedFiles : undefined,
+            conversationId: gst.conversationId,
+            responseId: gst.responseId,
+            candidateId: gst.candidateId,
+            turnIndex: 0, // Guest wajib 0 agar tidak hang namun tetap ingat konteks!
+            language: 'id'
+        });
+        if (r.conversationId) {
+            gst.conversationId = r.conversationId;
+            gst.responseId = r.responseId;
+            gst.candidateId = r.candidateId;
+            gst.turnIndex = (gst.turnIndex || 0) + 1;
+        }
+        return r.text;
+    };
+
+    let reply = '';
+    if (mode === 'guest') {
+        try {
+            reply = await tryGuest();
+        } catch (errGuest) {
+            console.warn('[AutoAI] Guest mode gagal, fallback nexray:', errGuest?.message || errGuest);
+            reply = await askNexrayFallback(sess, userText, cfg.prompt);
+        }
+    } else if (mode === 'account') {
+        reply = await tryAccount();
+    } else {
+        // Mode 'auto': Akun dulu -> jika cookie/token habis atau error -> fallback ke Guest -> fallback terakhir nexray
+        try {
+            reply = await tryAccount();
+        } catch (errAcc) {
+            console.warn('[AutoAI] Akun Gemini gagal/limit, fallback otomatis ke Guest:', errAcc?.message || errAcc);
+            try {
+                reply = await tryGuest();
+            } catch (errGuest) {
+                console.warn('[AutoAI] Guest juga gagal, fallback ke Nexray:', errGuest?.message || errGuest);
+                reply = await askNexrayFallback(sess, userText, cfg.prompt);
+            }
+        }
+    }
+
+    appendSessionHistory(sess, userText, reply);
     return reply;
+}
+
+async function extractMediaForAutoAi(Dinz, m) {
+    const candidates = [m, m.quoted].filter(Boolean);
+    for (const target of candidates) {
+        const msgObj = target.msg || target;
+        const mime = String(msgObj?.mimetype || '').toLowerCase();
+        const type = String(target.type || '').toLowerCase();
+        const isSupported =
+            /^(image|audio|video)\//i.test(mime) ||
+            /application\/(pdf|json|msword|vnd\.openxmlformats)/i.test(mime) ||
+            /text\//i.test(mime) ||
+            ['imagemessage', 'audiomessage', 'videomessage', 'documentmessage', 'stickermessage'].includes(type);
+        if (!isSupported) continue;
+
+        const fileLen = Number(msgObj?.fileLength || 0);
+        if (fileLen > MAX_MEDIA_BYTES) continue;
+
+        try {
+            let buf = null;
+            if (typeof target.download === 'function') {
+                buf = await target.download();
+            } else if (typeof Dinz.downloadMediaMessage === 'function') {
+                buf = await Dinz.downloadMediaMessage(target);
+            }
+            if (Buffer.isBuffer(buf) && buf.length > 0 && buf.length <= MAX_MEDIA_BYTES) {
+                const ext = getMimeExt(mime, msgObj?.fileName || '', buf);
+                const filename = msgObj?.fileName || `media_${Date.now()}.${ext}`;
+                return [{ buffer: buf, filename, mimeType: mime || undefined }];
+            }
+        } catch (_) {}
+    }
+    return [];
 }
 
 async function handleAutoAiMessage(Dinz, m, body) {
     try {
         if (!m || !m.chat || m.fromMe || m.isBaileys) return false;
-        const text = String(body || '').trim();
-        if (!text || text.length < 2) return false;
 
         const cfg = getChatConfig(m.chat);
         if (!cfg.enabled) return false;
+
+        const textRaw = String(body || '').trim();
+        const hasDirectMedia = ['imageMessage', 'audioMessage', 'videoMessage', 'documentMessage'].includes(m.type);
+        if (!textRaw && !hasDirectMedia) return false;
+        if (!hasDirectMedia && textRaw.length < 2) return false;
 
         const isGroup = m.chat.endsWith('@g.us');
         if (isGroup && cfg.groupTrigger === 'mention') {
@@ -190,10 +361,14 @@ async function handleAutoAiMessage(Dinz, m, body) {
         if (now - (LAST_REPLY_TS.get(cdKey) || 0) < COOLDOWN_MS) return false;
         LAST_REPLY_TS.set(cdKey, now);
 
+        const files = await extractMediaForAutoAi(Dinz, m);
+        const promptText = textRaw || 'Tolong analisis dan jelaskan isi media (gambar/audio/video/dokumen) yang dikirim pengguna ini dengan singkat dan jelas.';
+
         const answer = await generateAiReply({
             chatJid: m.chat,
             senderJid: m.sender,
-            userText: text
+            userText: promptText,
+            files
         });
         if (answer) {
             await Dinz.sendMessage(m.chat, { text: answer }, { quoted: m });
@@ -213,5 +388,7 @@ module.exports = {
     setGlobalConfig,
     clearSession,
     generateAiReply,
-    handleAutoAiMessage
+    handleAutoAiMessage,
+    saveAccountCookies: gemini.saveAccountCookies,
+    loadAccountCookies: gemini.loadAccountCookies
 };

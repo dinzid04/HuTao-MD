@@ -13,10 +13,191 @@ const { toSmallCaps } = require('../utils/formatter');
 
 const BASE_URL = 'https://nokos.meldapay.com/api/v1';
 const STORE_PATH = path.join(process.cwd(), 'data', 'nokos-meldapay.json');
+const USERS_DB_PATH = path.join(process.cwd(), 'data', 'nokos-users.json');
 const ACTIVE_OTP_POLLERS = new Map();
 const ACTIVE_DEPO_POLLERS = new Map();
 
 let stateCache = null;
+let usersDbCache = null;
+
+function loadUsersDb() {
+    if (usersDbCache) return usersDbCache;
+    const base = { users: {}, deposits: [] };
+    try {
+        if (fs.existsSync(USERS_DB_PATH)) {
+            const parsed = JSON.parse(fs.readFileSync(USERS_DB_PATH, 'utf8'));
+            usersDbCache = {
+                users: parsed?.users && typeof parsed.users === 'object' ? parsed.users : {},
+                deposits: Array.isArray(parsed?.deposits) ? parsed.deposits : []
+            };
+            return usersDbCache;
+        }
+    } catch (_) {}
+    // Fallback restore dari global.db jika file lokal belum ada
+    try {
+        if (global.db && global.db.nokosUsersDb && typeof global.db.nokosUsersDb === 'object') {
+            usersDbCache = {
+                users: global.db.nokosUsersDb.users || {},
+                deposits: Array.isArray(global.db.nokosUsersDb.deposits) ? global.db.nokosUsersDb.deposits : []
+            };
+            saveUsersDb();
+            return usersDbCache;
+        }
+    } catch (_) {}
+    usersDbCache = base;
+    return usersDbCache;
+}
+
+function saveUsersDb() {
+    const db = loadUsersDb();
+    try {
+        if (db.deposits.length > 500) db.deposits = db.deposits.slice(-500);
+        fs.mkdirSync(path.dirname(USERS_DB_PATH), { recursive: true });
+        const tmpFile = `${USERS_DB_PATH}.tmp`;
+        fs.writeFileSync(tmpFile, JSON.stringify(db, null, 2), 'utf8');
+        fs.renameSync(tmpFile, USERS_DB_PATH);
+        if (global.db && typeof global.db === 'object') {
+            global.db.nokosUsersDb = db;
+        }
+    } catch (_) {}
+}
+
+function getNokosUser(jid, pushName = '') {
+    const db = loadUsersDb();
+    const userKey = dg.normalizeUserKey(jid);
+    if (!userKey) throw new Error('User JID tidak valid');
+    const now = Date.now();
+    if (!db.users[userKey]) {
+        db.users[userKey] = {
+            userKey,
+            jid: String(jid || `${userKey}@s.whatsapp.net`),
+            username: String(pushName || `User_${userKey.slice(-4)}`).trim(),
+            balance: 0,
+            totalDeposit: 0,
+            totalSpent: 0,
+            totalOrders: 0,
+            totalOtpSuccess: 0,
+            totalRefunded: 0,
+            registeredAt: now,
+            lastActiveAt: now
+        };
+        saveUsersDb();
+    } else {
+        const u = db.users[userKey];
+        if (jid && !u.jid) u.jid = String(jid);
+        if (pushName && (!u.username || u.username.startsWith('User_'))) {
+            u.username = String(pushName).trim();
+        }
+        u.lastActiveAt = now;
+    }
+    return db.users[userKey];
+}
+
+function setNokosUsername(jid, newUsername) {
+    const u = getNokosUser(jid);
+    const clean = String(newUsername || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 32);
+    if (!clean) throw new Error('Username tidak boleh kosong.');
+    u.username = clean;
+    u.lastActiveAt = Date.now();
+    saveUsersDb();
+    return u;
+}
+
+function getNokosBalance(jid) {
+    const u = getNokosUser(jid);
+    return Math.max(0, Number(u.balance || 0));
+}
+
+function addNokosBalance(jid, amount, { type = 'deposit', pushName = '' } = {}) {
+    const nom = Math.max(0, Math.round(Number(amount) || 0));
+    const u = getNokosUser(jid, pushName);
+    u.balance = Math.max(0, Number(u.balance || 0)) + nom;
+    if (type === 'deposit') u.totalDeposit = Math.max(0, Number(u.totalDeposit || 0)) + nom;
+    if (type === 'refund') u.totalRefunded = Math.max(0, Number(u.totalRefunded || 0)) + nom;
+    u.lastActiveAt = Date.now();
+    saveUsersDb();
+    return u.balance;
+}
+
+function deductNokosBalance(jid, amount, pushName = '') {
+    const nom = Math.max(0, Math.round(Number(amount) || 0));
+    const u = getNokosUser(jid, pushName);
+    const cur = Math.max(0, Number(u.balance || 0));
+    if (cur < nom) {
+        throw new Error(`Saldo Nokos tidak cukup (Saldo: ${dg.formatRupiah(cur)}, Dibutuhkan: ${dg.formatRupiah(nom)}).`);
+    }
+    u.balance = cur - nom;
+    u.totalSpent = Math.max(0, Number(u.totalSpent || 0)) + nom;
+    u.totalOrders = Math.max(0, Number(u.totalOrders || 0)) + 1;
+    u.lastActiveAt = Date.now();
+    saveUsersDb();
+    return u.balance;
+}
+
+function markUserOrderOtpSuccess(jid) {
+    try {
+        const u = getNokosUser(jid);
+        u.totalOtpSuccess = Math.max(0, Number(u.totalOtpSuccess || 0)) + 1;
+        u.lastActiveAt = Date.now();
+        saveUsersDb();
+    } catch (_) {}
+}
+
+function saveUserDepositRecord(rec) {
+    const db = loadUsersDb();
+    const userKey = dg.normalizeUserKey(rec.userJid || '');
+    const row = {
+        id: String(rec.id),
+        userKey,
+        userJid: String(rec.userJid || ''),
+        chatJid: String(rec.chatJid || rec.userJid || ''),
+        username: String(rec.username || 'User'),
+        amount: Math.max(0, Math.round(Number(rec.amount) || 0)),
+        totalPay: Math.max(0, Math.round(Number(rec.totalPay || rec.amount) || 0)),
+        fee: Math.max(0, Math.round(Number(rec.fee || 0))),
+        payUrl: String(rec.payUrl || ''),
+        status: String(rec.status || 'pending'),
+        credited: false,
+        createdAt: Date.now(),
+        paidAt: null
+    };
+    db.deposits.push(row);
+    saveUsersDb();
+    return row;
+}
+
+function getUserDepositRecord(depId) {
+    const db = loadUsersDb();
+    return db.deposits.find((d) => String(d.id).toLowerCase() === String(depId || '').toLowerCase()) || null;
+}
+
+function updateUserDepositRecord(depId, patch = {}) {
+    const rec = getUserDepositRecord(depId);
+    if (!rec) return null;
+    Object.assign(rec, patch);
+    saveUsersDb();
+    return rec;
+}
+
+// Atomic anti double-credit: hanya mengkreditkan saldo user SEKALI saat deposit ke akun Nokos berstatus paid
+function creditUserDepositOnce(depId, confirmedAmount = null) {
+    const rec = getUserDepositRecord(depId);
+    if (!rec) return { ok: false, reason: 'not_found' };
+    if (rec.credited) return { ok: false, reason: 'already_credited', record: rec, balance: getNokosBalance(rec.userJid) };
+    const creditNom = Math.max(0, Math.round(Number(confirmedAmount || rec.amount) || 0));
+    rec.credited = true;
+    rec.status = 'paid';
+    rec.paidAt = Date.now();
+    const newBalance = addNokosBalance(rec.userJid, creditNom, { type: 'deposit', pushName: rec.username });
+    saveUsersDb();
+    return { ok: true, record: rec, creditAmount: creditNom, balance: newBalance };
+}
+
+function listUserDeposits(jid, limit = 5) {
+    const db = loadUsersDb();
+    const userKey = dg.normalizeUserKey(jid);
+    return db.deposits.filter((d) => d.userKey === userKey).slice(-limit).reverse();
+}
 
 function loadStore() {
     if (stateCache) return stateCache;
@@ -403,5 +584,19 @@ module.exports = {
     startOtpAutoPoller,
     stopOtpAutoPoller,
     startDepositAutoPoller,
-    sendNokosCard
+    sendNokosCard,
+    // Per-User Nokos Database & Balance
+    loadUsersDb,
+    saveUsersDb,
+    getNokosUser,
+    setNokosUsername,
+    getNokosBalance,
+    addNokosBalance,
+    deductNokosBalance,
+    markUserOrderOtpSuccess,
+    saveUserDepositRecord,
+    getUserDepositRecord,
+    updateUserDepositRecord,
+    creditUserDepositOnce,
+    listUserDeposits
 };
