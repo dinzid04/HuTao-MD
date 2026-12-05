@@ -230,7 +230,7 @@ if (autoMenus) {
     ]);
 
     global.menuowner = buildMenuBlock('Menu Owner', [
-        'ban 🅞', 'bcpc 🅞', 'bcgc 🅞', 'ping 🅞', 'botstatus 🅞', 'infoserver 🅞', 'self 🅞', 'addbl 🅞', 'delbl 🅞', 'getsc 🅞', 'unban 🅞', 'cekapi 🅞', 'cekmenu', 'listoff 🅞',
+        'ban 🅞', 'bcpc 🅞', 'bcgc 🅞', 'ping 🅞', 'botstatus 🅞', 'infoserver 🅞', 'testbutton 🅞', 'self 🅞', 'addbl 🅞', 'delbl 🅞', 'getsc 🅞', 'unban 🅞', 'cekapi 🅞', 'cekmenu', 'listoff 🅞',
         'backup 🅞', 'listbl 🅞', 'public 🅞', 'savedb 🅞', 'addprem 🅞', 'autobio 🅞', 'blpilih 🅞',
         'delprem 🅞', 'listban 🅞', 'setmenu 🅞', 'addlimit 🅞', 'addowner 🅞', 'anticall 🅞', 'autoread 🅞',
         'buatgrup 🅞', 'dbstatus 🅞', 'dellimit 🅞', 'listgrub 🅞', 'listprem 🅞', 'outallgc 🅞',
@@ -396,7 +396,7 @@ if (autoMenus) {
     global.menuupdate = buildMenuBlock('Menu Update Baru', [
         'profilenokos', 'deponokos', 'cekdeponokos', 'bataldeponokos',
         'wrapped', 'spotifywrapped', 'bioskop', 'jadwalbioskop', 'ass 🅐', 'antistikersound 🅐',
-        'dinzcdn', 'hd', 'remini', 'botstatus 🅞',
+        'dinzcdn', 'hd', 'remini', 'botstatus 🅞', 'testbutton 🅞',
         'toko', 'topupgame', 'pulsa', 'paketdata', 'tokenpln', 'ewallet',
         'nokos', 'belinokos', 'gachanokos', 'statzelapi',
         'autoai', 'mediadown', 'settema', 'saudio', 'rvo',

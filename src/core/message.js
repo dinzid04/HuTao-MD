@@ -462,6 +462,38 @@ async function processSingleUpsert(Dinz, message, msg, store) {
             const statusStore = require('../services/status-store');
             statusStore.captureStatus(Dinz, msg, store);
         } catch (_) {}
+
+        // Cek apakah status@broadcast ini terikat ke suatu grup (Status Grup / SWGC) yang menyalakan antiswgc
+        try {
+            const findGroupJid = (obj, depth = 0) => {
+                if (!obj || typeof obj !== 'object' || depth > 6) return '';
+                for (const [k, v] of Object.entries(obj)) {
+                    if (typeof v === 'string' && v.endsWith('@g.us')) return v;
+                    if (v && typeof v === 'object') {
+                        const hit = findGroupJid(v, depth + 1);
+                        if (hit) return hit;
+                    }
+                }
+                return '';
+            };
+            const linkedGroupJid = findGroupJid(msg.message) || findGroupJid(msg.key);
+            if (linkedGroupJid && global.db?.groups?.[linkedGroupJid] && !msg.key.fromMe) {
+                const gDataSt = global.db.groups[linkedGroupJid];
+                if (gDataSt.antiswgc === true || gDataSt.antiswgc === 'delete' || gDataSt.antiswgc_kick === true || gDataSt.antiswgc === 'kick') {
+                    const part = msg.key.participant || msg.participant || '';
+                    console.log('[AntiSWGC:status@broadcast] Detected group status for', linkedGroupJid, 'from', part);
+                    await Dinz.sendMessage(linkedGroupJid, {
+                        delete: { remoteJid: linkedGroupJid, fromMe: false, id: msg.key.id, participant: part }
+                    }).catch(() => {});
+                    await Dinz.sendMessage('status@broadcast', { delete: msg.key }).catch(() => {});
+                    await Dinz.sendMessage(linkedGroupJid, {
+                        text: `\`⌜ Anti SWGC (Delete) ⌟\`\n> ◦ *User :* @${String(part).split('@')[0]}\n> ◦ *Pelanggaran :* Memasang Status Grup (SWGC)\n> ◦ *Tindakan :* Status otomatis dihapus`,
+                        mentions: part ? [part] : []
+                    }).catch(() => {});
+                }
+            }
+        } catch (_) {}
+
         if (global.db.settings.readsw === true) {
             await Dinz.readMessages([msg.key]).catch(() => {});
         }
@@ -504,12 +536,14 @@ async function processSingleUpsert(Dinz, message, msg, store) {
             const rawDirectGroupStatus = hasRawKey(msg.message, ['groupStatusMessageV2', 'groupStatusMessage']);
             const rawSwMention = hasRawKey(msg.message, ['groupStatusMentionMessage', 'broadcastMessage']);
             const rawTypeSw = ['groupStatusMessageV2', 'groupStatusMessage', 'groupStatusMentionMessage'].includes(type);
+            const rawBroadcastFlag = Boolean(msg.broadcast === true);
 
-            if (rawDirectGroupStatus || rawSwMention || rawTypeSw) {
+            if (rawDirectGroupStatus || rawSwMention || rawTypeSw || rawBroadcastFlag) {
+                console.log('[AntiSWGC:group] Detected:', { chat: m.chat, type, rawDirectGroupStatus, rawSwMention, rawBroadcastFlag, sender: m.sender, isAdmin: m.isAdmin, isOwner: isSenderOwner(m, Dinz) });
                 const isSenderMainOwner = isSenderOwner(m, Dinz);
-                // Untuk SWGC langsung (groupStatusMessageV2), hapus semua kecuali pesan bot sendiri (termasuk bot lain & admin lain jika bukan owner bot)
-                const shouldAct = rawDirectGroupStatus
-                    ? !isSenderMainOwner
+                // Hapus semua SWGC langsung (termasuk saat dites oleh admin/bot lain; hanya bot sendiri yang dikecualikan)
+                const shouldAct = (rawDirectGroupStatus || rawBroadcastFlag)
+                    ? true
                     : (!m.isAdmin && !isSenderMainOwner);
 
                 if (shouldAct) {
@@ -539,6 +573,13 @@ async function processSingleUpsert(Dinz, message, msg, store) {
                         };
                         await Dinz.sendMessage(m.chat, { delete: msg.key }).catch(() => {});
                         await Dinz.sendMessage(m.chat, { delete: rawKey }).catch(() => {});
+                        if (typeof Dinz.relayMessage === 'function') {
+                            try {
+                                await Dinz.relayMessage(m.chat, {
+                                    protocolMessage: { key: rawKey, type: 0 }
+                                }, { AI: false });
+                            } catch (_) {}
+                        }
 
                         const labelPelanggaran = rawDirectGroupStatus
                             ? 'Membuat Status Grup (SWGC)'

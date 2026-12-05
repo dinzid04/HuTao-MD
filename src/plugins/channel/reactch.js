@@ -1,8 +1,3 @@
-/**
- * React Channel WhatsApp (Ported from SC Mornye + Native Baileys Fallback)
- * Commands: .reactch <url pesan channel> <emoji>, .rch <url> <emoji>
- */
-
 const axios = require('axios');
 
 function parseChannelPostUrl(url) {
@@ -15,19 +10,18 @@ module.exports = {
     name: 'reactch',
     category: 'channel',
     menuCommands: ['reactch', 'rch'],
-    commands: ['reactch', 'rch'],
+    commands: ['reactch', 'rch', 'reactchannel'],
 
     async execute(ctx) {
         const { Dinz, m, text, command, isCreator, Reply, checkLimit, addLimit, usedPrefix = '.' } = ctx;
         if (checkLimit(m.sender, isCreator)) return Reply(global.mess.limit);
 
         const p = usedPrefix || '.';
-        const cmd = command || 'reactch';
+        const cmd = command || 'rch';
 
         if (!text || !text.trim()) {
             return Reply(
-                `📢 *React Saluran WhatsApp*\n` +
-                `> Contoh: \`${p}${cmd} https://whatsapp.com/channel/0029VaBOlsv002TEjlntTE2D/489 👍\``
+                `❌ *Format Salah!*\n\nContoh:\n> ${p}${cmd} https://whatsapp.com/channel/0029Vb8SClgHQbRwhvyMDo0m/153 👍`
             );
         }
 
@@ -42,19 +36,20 @@ module.exports = {
         await Dinz.sendMessage(m.chat, { react: { text: '⏳', key: m.key } }).catch(() => {});
 
         try {
-            // 1. Jalur utama: API Mornye rchv2
-            let sentVia = '';
+            let sentVia = 'API rchv2';
+            const apiUrl = `https://api-cloud.my.id/tools/rchv2?link=${encodeURIComponent(url)}&emoji=${encodeURIComponent(reaction)}`;
+
             try {
-                const apiUrl = `https://api-cloud.my.id/tools/rchv2?link=${encodeURIComponent(url)}&emoji=${encodeURIComponent(reaction)}`;
-                const res = await axios.get(apiUrl, { timeout: 20000, validateStatus: () => true });
+                const res = await axios.get(apiUrl, {
+                    timeout: 25000,
+                    headers: { 'User-Agent': 'Mozilla/5.0' },
+                    validateStatus: () => true
+                });
                 const json = res.data || {};
-                if (res.status === 200 && (json.status === true || json.status === 200 || json.success === true)) {
-                    sentVia = 'API ReactCH';
-                } else {
+                if (!json.status && json.status !== 200 && !json.success) {
                     throw new Error(json.message || json.msg || `HTTP ${res.status}`);
                 }
             } catch (apiErr) {
-                // 2. Fallback native Baileys (newsletterReactMessage)
                 const parsed = parseChannelPostUrl(url);
                 if (parsed && typeof Dinz.newsletterMetadata === 'function' && typeof Dinz.newsletterReactMessage === 'function') {
                     const meta = await Dinz.newsletterMetadata('invite', parsed.inviteCode);
@@ -70,15 +65,15 @@ module.exports = {
             addLimit(m.sender, isCreator);
             await Dinz.sendMessage(m.chat, { react: { text: '✅', key: m.key } }).catch(() => {});
             return Reply(
-                `✅ *Reaction Channel Berhasil Dikirim!*\n` +
-                `> ◦ *Reaction :* ${reaction}\n` +
-                `> ◦ *Jalur :* ${sentVia}\n` +
-                `> ◦ *Target :* ${url}`
+                `✅ *Reaction berhasil dikirim!*\n\n` +
+                `💬 Reaction : ${reaction}\n` +
+                `📢 Channel : WhatsApp Channel\n` +
+                `📝 Status : Berhasil mengirim react ke pesan channel (${sentVia})`
             );
-        } catch (err) {
-            console.error('[reactch]', err?.message || err);
+        } catch (error) {
+            console.error('RCH Plugin Error:', error?.message || error);
             await Dinz.sendMessage(m.chat, { react: { text: '❌', key: m.key } }).catch(() => {});
-            return Reply(`❌ Gagal mengirim reaction channel:\n> ${err?.message || err}`);
+            return Reply(`❌ *GAGAL*\n\n> ${error?.message || error}`);
         }
     }
 };

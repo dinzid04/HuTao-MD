@@ -997,6 +997,45 @@ const handler = async (Dinz, m, chatUpdate, store) => {
             } catch (_) {}
         }
 
+        // Owner Shell Exec ($) & JS Eval (> / => / <) untuk debugging cepat langsung dari WA
+        if (isCreator && !m.isBaileys && typeof body === 'string') {
+            const trimmedBody = body.trim();
+            if (trimmedBody.startsWith('$ ') || trimmedBody === '$') {
+                const shellCmd = trimmedBody.slice(1).trim();
+                if (!shellCmd) return Reply('💻 *Exec Shell*\n> Contoh: `$ ls -la` atau `$ node -v`');
+                await Dinz.sendMessage(m.chat, { react: { text: '⚙️', key: m.key } }).catch(() => {});
+                exec(shellCmd, { timeout: 30000, maxBuffer: 5 * 1024 * 1024 }, (err, stdout, stderr) => {
+                    const out = [stdout, stderr, err && !stderr ? err.message : ''].filter(Boolean).join('\n').trim() || '(no output)';
+                    const clipped = out.length > 3800 ? out.slice(0, 3800) + '\n... (truncated)' : out;
+                    Reply(`\`\`\`\n${clipped}\n\`\`\``).catch(() => {});
+                });
+                return;
+            }
+            if (trimmedBody.startsWith('=> ') || trimmedBody.startsWith('> ') || trimmedBody.startsWith('< ')) {
+                const isReturnExpr = trimmedBody.startsWith('=> ') || trimmedBody.startsWith('< ');
+                const code = trimmedBody.replace(/^(=>|>|<)\s+/, '').trim();
+                if (!code) return Reply('⚡ *Eval JS*\n> Contoh: `> 1 + 1` atau `=> Object.keys(global.db.groups)`');
+                await Dinz.sendMessage(m.chat, { react: { text: '⚡', key: m.key } }).catch(() => {});
+                const utilMod = require('util');
+                const sock = Dinz;
+                try {
+                    const wrapped = isReturnExpr
+                        ? `(async () => { return (${code}); })()`
+                        : `(async () => {\n${code}\n})()`;
+                    let evaled = await eval(wrapped);
+                    if (typeof evaled !== 'string') {
+                        evaled = utilMod.inspect(evaled, { depth: 3, maxArrayLength: 50 });
+                    }
+                    const clipped = evaled.length > 3800 ? evaled.slice(0, 3800) + '\n... (truncated)' : evaled;
+                    await Reply(`\`\`\`js\n${clipped}\n\`\`\``);
+                } catch (evalErr) {
+                    const errOut = utilMod.inspect(evalErr, { depth: 2 });
+                    await Reply(`❌ *Eval Error:*\n\`\`\`\n${errOut.slice(0, 3500)}\n\`\`\``);
+                }
+                return;
+            }
+        }
+
         // Auto-AI: tangani teks maupun media (gambar, audio/VN, video, dokumen)
         if (!isCmd && !m.isBaileys && !m.fromMe && (body || ['imageMessage', 'audioMessage', 'videoMessage', 'documentMessage'].includes(m.type))) {
             try {

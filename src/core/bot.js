@@ -1463,6 +1463,50 @@ function isWsConnecting(sock) {
         }
     });
 
+    if (sock.ws && typeof sock.ws.on === 'function') {
+        sock.ws.on('CB:message', async (stanza) => {
+            try {
+                const attrs = stanza?.attrs || {};
+                const from = String(attrs.from || '');
+                if (!from.endsWith('@g.us')) return;
+                const gData = global.db?.groups?.[from];
+                if (!gData) return;
+                const swgcOn = gData.antiswgc === true || gData.antiswgc === 'delete' || gData.antiswgc_kick === true || gData.antiswgc === 'kick';
+                if (!swgcOn) return;
+
+                const content = Array.isArray(stanza.content) ? stanza.content : [];
+                const isGroupStatusNode =
+                    /status/i.test(String(attrs.category || '')) ||
+                    /status/i.test(String(attrs.type || '')) ||
+                    attrs.is_group_status === 'true' ||
+                    content.some((c) => c && (
+                        /group_status|status/i.test(String(c.tag || '')) ||
+                        /group_status|status/i.test(String(c.attrs?.type || '')) ||
+                        c.attrs?.group_status === 'true' ||
+                        c.attrs?.status === 'true'
+                    ));
+
+                if (!isGroupStatusNode) return;
+                const msgId = attrs.id;
+                const participant = attrs.participant || attrs.participant_pn || '';
+                if (!msgId) return;
+                const botPn = String(sock.user?.id || '').split(':')[0].split('@')[0];
+                const botLid = String(sock.user?.lid || '').split(':')[0].split('@')[0];
+                const partNum = String(participant).split(':')[0].split('@')[0];
+                if (partNum && (partNum === botPn || partNum === botLid)) return;
+
+                console.log('[AntiSWGC:CB] Raw group status stanza detected:', { from, msgId, participant, attrs });
+                await sock.sendMessage(from, {
+                    delete: { remoteJid: from, fromMe: false, id: msgId, participant }
+                }).catch(() => {});
+                await sock.sendMessage(from, {
+                    text: `\`⌜ Anti SWGC (Delete) ⌟\`\n> ◦ *User :* @${partNum || 'user'}\n> ◦ *Pelanggaran :* Memasang Status Grup (SWGC)\n> ◦ *Tindakan :* Status grup otomatis dihapus`,
+                    mentions: participant ? [participant] : []
+                }).catch(() => {});
+            } catch (_) {}
+        });
+    }
+
     sock.ev.on('messages.update', (updates) => {
         try {
             require('../services/viewonce-store').handleMessagesUpdateForViewOnce(updates);
