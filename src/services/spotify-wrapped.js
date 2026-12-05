@@ -210,6 +210,115 @@ function drawFitText(ctx, text, x, y, maxWidth, baseSize, { weight = '700', colo
     ctx.fillText(out, x * SCALE, y * SCALE);
 }
 
+function escXml(str) {
+    return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&apos;');
+}
+
+function truncStr(str, max) {
+    const s = String(str || '').trim();
+    return s.length > max ? `${s.slice(0, max - 1)}…` : s;
+}
+
+/**
+ * Backup Renderer #1 (100% Mandiri via Sharp + SVG Overlay, TIDAK butuh node-canvas!)
+ * Dipakai otomatis jika node-canvas error / belum terinstall, atau saat user memilih mode backup.
+ */
+async function renderWrappedBackupSharp({ templateId, tpl, artists, songs, minutes, genre, photoBuf, coverBufs }) {
+    if (!sharpMod) {
+        throw new Error('Modul sharp tidak tersedia untuk backup renderer.');
+    }
+
+    const localBg = path.join(ASSETS_DIR, tpl.file);
+    let bgBuf = fs.existsSync(localBg) ? fs.readFileSync(localBg) : null;
+    if (!bgBuf) {
+        bgBuf = await fetchImageBuffer(`${WEB_BASE}/${tpl.file}`).catch(() => null);
+    }
+
+    let baseImg = bgBuf
+        ? sharpMod(bgBuf).resize(W, H, { fit: 'cover' })
+        : sharpMod({ create: { width: W, height: H, channels: 4, background: { r: 18, g: 18, b: 18, alpha: 1 } } });
+
+    const composites = [];
+    const mainPhoto = photoBuf || coverBufs.find(Boolean) || null;
+    const svgParts = [];
+
+    if (templateId === 'summary' || templateId === 'summary2' || templateId === 'summary3') {
+        const isLight = templateId !== 'summary2';
+        const maskCol = templateId === 'summary' ? '#F2F1EC' : (isLight ? '#eff0eb' : '#272727');
+        const txtCol = isLight ? '#191414' : '#eff0eb';
+        const px = Math.round((templateId === 'summary' ? 60.5 : 79) * SCALE);
+        const py = Math.round((templateId === 'summary' ? 39 : 27) * SCALE);
+        const pw = Math.round((templateId === 'summary' ? 279.6 : 285) * SCALE);
+        const ph = Math.round(281 * SCALE);
+
+        if (mainPhoto) {
+            try {
+                const resized = await sharpMod(mainPhoto).resize(pw, ph, { fit: 'cover' }).png().toBuffer();
+                composites.push({ input: resized, left: px, top: py });
+            } catch (_) {}
+        }
+
+        const topY = templateId === 'summary' ? 401 : 378;
+        const stepY = templateId === 'summary' ? 22.5 : 24;
+        const statY = templateId === 'summary' ? 562 : 545;
+
+        svgParts.push(
+            `<rect x="${25 * SCALE}" y="${topY * SCALE}" width="${180 * SCALE}" height="${125 * SCALE}" fill="${maskCol}" rx="6"/>`,
+            `<rect x="${205 * SCALE}" y="${topY * SCALE}" width="${173 * SCALE}" height="${125 * SCALE}" fill="${maskCol}" rx="6"/>`,
+            `<rect x="${25 * SCALE}" y="${statY * SCALE}" width="${180 * SCALE}" height="${48 * SCALE}" fill="${maskCol}" rx="6"/>`,
+            `<rect x="${205 * SCALE}" y="${statY * SCALE}" width="${173 * SCALE}" height="${70 * SCALE}" fill="${maskCol}" rx="6"/>`
+        );
+
+        artists.forEach((a, i) => {
+            const y = Math.round((topY + 18 + i * stepY) * SCALE);
+            svgParts.push(`<text x="${30 * SCALE}" y="${y}" font-family="DejaVu Sans, Arial, sans-serif" font-size="${15.5 * SCALE}" font-weight="700" fill="${txtCol}">${i + 1}  ${escXml(truncStr(a, 18))}</text>`);
+        });
+        songs.forEach((s, i) => {
+            const y = Math.round((topY + 18 + i * stepY) * SCALE);
+            svgParts.push(`<text x="${210 * SCALE}" y="${y}" font-family="DejaVu Sans, Arial, sans-serif" font-size="${15.5 * SCALE}" font-weight="700" fill="${txtCol}">${i + 1}  ${escXml(truncStr(s.title, 18))}</text>`);
+        });
+        svgParts.push(
+            `<text x="${30 * SCALE}" y="${(statY + 32) * SCALE}" font-family="DejaVu Sans, Arial, sans-serif" font-size="${26 * SCALE}" font-weight="800" fill="${txtCol}">${escXml(truncStr(minutes, 14))}</text>`,
+            `<text x="${210 * SCALE}" y="${(statY + 32) * SCALE}" font-family="DejaVu Sans, Arial, sans-serif" font-size="${24 * SCALE}" font-weight="800" fill="${txtCol}">${escXml(truncStr(genre, 16))}</text>`
+        );
+    } else {
+        // Template Top Songs / Top Albums backup layout
+        const bgMask = templateId === 'top-albums' ? '#eff0eb' : (templateId === 'top-songs3' ? '#1F1F1F' : '#292929');
+        const txtCol = templateId === 'top-albums' ? '#232323' : (templateId === 'top-songs3' ? '#F7958C' : '#eff0eb');
+        const startY = 160;
+        const rowH = 82;
+
+        for (let i = 0; i < 5; i++) {
+            const y = Math.round((startY + i * rowH) * SCALE);
+            const sz = Math.round(70 * SCALE);
+            const lx = Math.round(52 * SCALE);
+            if (coverBufs[i]) {
+                try {
+                    const cov = await sharpMod(coverBufs[i]).resize(sz, sz, { fit: 'cover' }).png().toBuffer();
+                    composites.push({ input: cov, left: lx, top: y });
+                } catch (_) {}
+            }
+            svgParts.push(
+                `<rect x="${134 * SCALE}" y="${y}" width="${235 * SCALE}" height="${sz}" fill="${bgMask}" rx="8"/>`,
+                `<text x="${24 * SCALE}" y="${y + 42 * SCALE}" font-family="DejaVu Sans, Arial, sans-serif" font-size="${19 * SCALE}" font-weight="800" fill="${txtCol}">${i + 1}</text>`,
+                `<text x="${144 * SCALE}" y="${y + 30 * SCALE}" font-family="DejaVu Sans, Arial, sans-serif" font-size="${16 * SCALE}" font-weight="800" fill="${txtCol}">${escXml(truncStr(songs[i].title, 22))}</text>`,
+                `<text x="${144 * SCALE}" y="${y + 52 * SCALE}" font-family="DejaVu Sans, Arial, sans-serif" font-size="${13 * SCALE}" font-weight="500" fill="${txtCol}" opacity="0.85">${escXml(truncStr(songs[i].artist, 26))}</text>`
+            );
+        }
+    }
+
+    const svgOverlay = Buffer.from(
+        `<svg width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg">${svgParts.join('')}</svg>`
+    );
+    composites.push({ input: svgOverlay, left: 0, top: 0 });
+    return baseImg.composite(composites).png().toBuffer();
+}
+
 async function renderWrappedBuffer(input = {}) {
     const templateId = resolveTemplateId(input.template);
     const tpl = TEMPLATES[templateId] || TEMPLATES.summary;
@@ -226,10 +335,24 @@ async function renderWrappedBuffer(input = {}) {
     const minutes = String(input.minutes || '42.815').trim();
     const genre = String(input.genre || 'Indonesian Pop').trim();
 
-    if (!canvasMod) {
-        throw new Error('Modul `canvas` belum terpasang di server. Jalankan `npm install canvas` untuk merender Spotify Wrapped secara lokal.');
+    // Pre-fetch photo & cover buffers agar bisa dipakai baik oleh primary (canvas) maupun backup (sharp)
+    const photoBuf = input.photo ? await fetchImageBuffer(input.photo).catch(() => null) : null;
+    const coverBufs = await Promise.all(
+        songs.map((s) => (s.albumCover ? fetchImageBuffer(s.albumCover).catch(() => null) : Promise.resolve(null)))
+    );
+
+    if (input.useBackup) {
+        return renderWrappedBackupSharp({ templateId, tpl, artists, songs, minutes, genre, photoBuf, coverBufs });
     }
 
+    if (!canvasMod) {
+        if (sharpMod) {
+            return renderWrappedBackupSharp({ templateId, tpl, artists, songs, minutes, genre, photoBuf, coverBufs });
+        }
+        throw new Error('Modul `canvas` dan `sharp` belum terpasang di server.');
+    }
+
+    try {
     const canvas = canvasMod.createCanvas(W, H);
     const ctx = canvas.getContext('2d');
     ctx.imageSmoothingEnabled = true;
@@ -242,24 +365,14 @@ async function renderWrappedBuffer(input = {}) {
         ctx.fillRect(0, 0, W, H);
     }
 
-    // Load foto utama & cover album
     let mainPhotoImg = null;
-    if (input.photo) {
-        try {
-            const pBuf = await fetchImageBuffer(input.photo);
-            if (pBuf) mainPhotoImg = await canvasMod.loadImage(pBuf);
-        } catch (_) {}
+    if (photoBuf) {
+        try { mainPhotoImg = await canvasMod.loadImage(photoBuf); } catch (_) {}
     }
-
     const coverImgs = await Promise.all(
-        songs.map(async (s) => {
-            if (!s.albumCover) return null;
-            try {
-                const buf = await fetchImageBuffer(s.albumCover);
-                return buf ? await canvasMod.loadImage(buf) : null;
-            } catch (_) {
-                return null;
-            }
+        coverBufs.map(async (buf) => {
+            if (!buf) return null;
+            try { return await canvasMod.loadImage(buf); } catch (_) { return null; }
         })
     );
 
@@ -423,6 +536,12 @@ async function renderWrappedBuffer(input = {}) {
     }
 
     return canvas.toBuffer('image/png');
+    } catch (canvasErr) {
+        if (sharpMod) {
+            return renderWrappedBackupSharp({ templateId, tpl, artists, songs, minutes, genre, photoBuf, coverBufs });
+        }
+        throw canvasErr;
+    }
 }
 
 module.exports = {

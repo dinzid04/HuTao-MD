@@ -50,13 +50,18 @@ module.exports = {
             }
 
             let mode = 'auto';
+            let useBackup = false;
             let bodyText = raw;
-            if (/^manual\b/i.test(raw)) {
+            if (/^backup\b/i.test(bodyText)) {
+                useBackup = true;
+                bodyText = bodyText.replace(/^backup\s*/i, '').trim();
+            }
+            if (/^manual\b/i.test(bodyText)) {
                 mode = 'manual';
-                bodyText = raw.replace(/^manual\s*/i, '').trim();
-            } else if (/^auto\b/i.test(raw)) {
+                bodyText = bodyText.replace(/^manual\s*/i, '').trim();
+            } else if (/^auto\b/i.test(bodyText)) {
                 mode = 'auto';
-                bodyText = raw.replace(/^auto\s*/i, '').trim();
+                bodyText = bodyText.replace(/^auto\s*/i, '').trim();
             }
 
             const parts = bodyText.split('|').map((s) => s.trim());
@@ -123,7 +128,8 @@ module.exports = {
                 songs,
                 minutes,
                 genre,
-                photo: userPhotoBuf
+                photo: userPhotoBuf,
+                useBackup
             });
 
             const tplInfo = wrappedSvc.TEMPLATES[templateId];
