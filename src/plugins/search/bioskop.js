@@ -62,20 +62,48 @@ module.exports = {
         if (!sub || sub === 'menu') {
             await Dinz.sendMessage(m.chat, { react: { text: '🎬', key: m.key } }).catch(() => {});
             try {
-                const nowList = await jadwal.getNowPlaying().catch(() => []);
+                const [nowList, allCities] = await Promise.all([
+                    jadwal.getNowPlaying().catch(() => []),
+                    jadwal.getCities().catch(() => [])
+                ]);
                 const topPoster = nowList[0]?.poster || '';
                 const topTitles = nowList.slice(0, 4).map((x, i) => `> ${i + 1}. ${x.title}`).join('\n');
 
                 const caption =
                     `\`🎬 JADWAL FILM BIOSKOP INDONESIA\`\n` +
+                    `> ◦ *Total Daerah :* ${allCities.length || POPULAR_CITIES.length} kota tersedia\n` +
                     `${topTitles ? `\n*Sedang Tayang:*\n${topTitles}\n` : ''}` +
-                    `\nPilih kota di bawah atau ketik \`${usedPrefix}${command} <kota>\` (contoh: \`${usedPrefix}${command} solo\`).`;
+                    `\nPilih kota dari tombol di bawah atau ketik \`${usedPrefix}${command} <kota>\`.`;
 
-                const cityRows = POPULAR_CITIES.map((c) => ({
-                    title: `🏙️ ${c.name}`,
-                    description: `Lihat daftar bioskop & jadwal di ${c.name}`,
-                    id: `${usedPrefix}${command} kota ${c.slug} 1`
-                }));
+                const sections = [
+                    {
+                        title: '⭐ Kota Populer',
+                        rows: POPULAR_CITIES.map((c) => ({
+                            title: `🏙️ ${c.name}`,
+                            description: `Lihat bioskop & jadwal di ${c.name}`,
+                            id: `${usedPrefix}${command} kota ${c.slug} 1`
+                        }))
+                    }
+                ];
+
+                if (allCities.length) {
+                    const groups = [
+                        { label: '📍 Daerah A - G', test: (n) => /^[a-g]/i.test(n) },
+                        { label: '📍 Daerah H - M', test: (n) => /^[h-m]/i.test(n) },
+                        { label: '📍 Daerah N - S', test: (n) => /^[n-s]/i.test(n) },
+                        { label: '📍 Daerah T - Z', test: (n) => /^[t-z]/i.test(n) }
+                    ];
+                    for (const grp of groups) {
+                        const rows = allCities
+                            .filter((c) => grp.test(c.name))
+                            .map((c) => ({
+                                title: c.name.slice(0, 24),
+                                description: `Cek bioskop & jadwal di ${c.name}`,
+                                id: `${usedPrefix}${command} kota ${c.slug} 1`
+                            }));
+                        if (rows.length) sections.push({ title: grp.label, rows });
+                    }
+                }
 
                 await sendCinemaCard({
                     Dinz, m, botCtx,
@@ -85,8 +113,8 @@ module.exports = {
                         {
                             name: 'single_select',
                             buttonParamsJson: JSON.stringify({
-                                title: '🏙️ Pilih Kota / Daerah',
-                                sections: [{ title: 'Kota Populer', rows: cityRows }]
+                                title: `🏙️ Pilih Kota (${allCities.length || POPULAR_CITIES.length})`,
+                                sections
                             })
                         },
                         {
@@ -99,7 +127,7 @@ module.exports = {
                         {
                             name: 'quick_reply',
                             buttonParamsJson: JSON.stringify({
-                                display_text: '📍 Semua Kota',
+                                display_text: '📍 Daftar Kota Teks',
                                 id: `${usedPrefix}${command} daerah`
                             })
                         }

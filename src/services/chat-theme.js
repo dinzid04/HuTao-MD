@@ -9,6 +9,8 @@
  */
 
 const { prepareWAMessageMedia, proto } = require('@whiskeysockets/baileys');
+let sharpMod = null;
+try { sharpMod = require('sharp'); } catch (_) {}
 
 const CHAT_THEMES = [
     { index: 1, id: 'Default-Blue@Minimal', name: 'Default Blue', emoji: '🔵', aliases: ['1', 'blue', 'biru', 'default-blue', 'defaultblue'] },
@@ -139,7 +141,6 @@ async function relayChatThemeSetting(sock, jid, chatThemeSetting) {
     });
 
     await sock.relayMessage(jid, msgObj, {
-        additionalAttributes: { type: 'media' },
         AI: false
     });
     return settingPayload;
@@ -214,8 +215,19 @@ async function setChatThemeCustomImage(sock, jid, imageBuffer, { dimLevel = 0.0,
         throw new Error('Socket tidak mendukung waUploadToServer.');
     }
 
+    let finalBuffer = imageBuffer;
+    if (sharpMod) {
+        try {
+            finalBuffer = await sharpMod(imageBuffer)
+                .rotate()
+                .resize({ width: 1280, height: 1920, fit: 'inside', withoutEnlargement: true })
+                .jpeg({ quality: 86, mozjpeg: false })
+                .toBuffer();
+        } catch (_) {}
+    }
+
     const uploaded = await prepareWAMessageMedia(
-        { image: imageBuffer },
+        { image: finalBuffer, mimetype: 'image/jpeg' },
         { upload: sock.waUploadToServer }
     );
     const imgMsg = uploaded?.imageMessage;
@@ -223,13 +235,14 @@ async function setChatThemeCustomImage(sock, jid, imageBuffer, { dimLevel = 0.0,
         throw new Error('Gagal mengenkripsi & mengunggah wallpaper ke server WhatsApp.');
     }
 
+    const toU8 = (v) => (v instanceof Uint8Array ? v : Buffer.from(v));
     const dim = clampDimLevel(dimLevel, 0.0);
     const payload = {
         customImage: {
-            directPath: imgMsg.directPath,
-            mediaKey: imgMsg.mediaKey,
-            fileEncSha256: imgMsg.fileEncSha256,
-            fileSha256: imgMsg.fileSha256,
+            directPath: String(imgMsg.directPath),
+            mediaKey: toU8(imgMsg.mediaKey),
+            fileEncSha256: toU8(imgMsg.fileEncSha256),
+            fileSha256: toU8(imgMsg.fileSha256),
             dimLevel: dim
         }
     };
