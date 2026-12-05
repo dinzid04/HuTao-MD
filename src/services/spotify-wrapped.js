@@ -1,11 +1,3 @@
-/**
- * Custom Spotify Wrapped Generator (100% Lokal / Offline-Ready — Identik dengan custom-spotify-wrappedmu.vercel.app)
- * - Koordinat, warna, dan masking 100% identik dengan web (Summary 2026: #1F1F1F + #F3968F, Top Songs 2026: #1F1F1F + #F7958C, dst.)
- * - 2 Engine Lokal Mandiri: Primary (node-canvas) + Backup otomatis (sharp + SVG overlay + tile background)
- * - Mendukung 7 template: summary, top-songs3, summary2, summary3, top-songs, top-songs2, top-albums
- * - Mendukung Mode Otomatis via YouTube Music Search (judul, artis, & cover album HD) & Mode Manual
- */
-
 const fs = require('fs');
 const path = require('path');
 const axios = require('axios');
@@ -16,17 +8,26 @@ try { canvasMod = require('canvas'); } catch (_) {}
 let sharpMod = null;
 try { sharpMod = require('sharp'); } catch (_) {}
 
-let ytSearch = null;
-try { ytSearch = require('yt-search'); } catch (_) {}
-
-let ytFallback = null;
-try { ytFallback = require('./yt-search-fallback'); } catch (_) {}
-
 const ASSETS_DIR = path.join(process.cwd(), 'assets', 'wrapped');
+const FONTS_DIR = path.join(ASSETS_DIR, 'fonts');
 const WEB_BASE = 'https://custom-spotify-wrappedmu.vercel.app/images';
-const SCALE = 2; // 400x711 * 2 = 800x1422 HD
+const SCALE = 2;
 const W = 400 * SCALE;
 const H = 711 * SCALE;
+
+let fontRegistered = false;
+function ensureCanvasFont() {
+    if (fontRegistered || !canvasMod || typeof canvasMod.registerFont !== 'function') return;
+    const ttfPath = path.join(FONTS_DIR, 'SpotifyCircular-Medium.ttf');
+    if (fs.existsSync(ttfPath)) {
+        try {
+            canvasMod.registerFont(ttfPath, { family: 'SpotifyCircular' });
+            fontRegistered = true;
+        } catch (_) {}
+    }
+}
+
+const FONT_STACK = '"SpotifyCircular", "DejaVu Sans", "Liberation Sans", Arial, sans-serif';
 
 const TEMPLATES = {
     summary: { id: 'summary', name: 'Summary 2026', file: 'top-song-2026.jpg', type: 'summary', desc: 'Artis, Lagu, Genre, Menit + Foto (2026)' },
@@ -91,62 +92,117 @@ async function loadAssetImage(filename) {
     return canvasMod.loadImage(buf);
 }
 
-function cleanTrackTitle(rawTitle = '', artistHint = '') {
-    let t = String(rawTitle || '').trim();
-    t = t.replace(/\s*[\(\[](?:official\s*(?:music\s*)?video|official\s*audio|lyric\s*video|lyrics?|mv|hd|4k|audio|visualizer|live)[\)\]]/gi, '');
-    t = t.replace(/\s*\|\s*.*$/, '').trim();
-    if (t.includes(' - ')) {
-        const [a, ...rest] = t.split(' - ');
-        return { artist: a.trim(), title: rest.join(' - ').trim() };
+function stripArtistFromTitle(title = '', artist = '') {
+    let t = String(title || '').trim();
+    const a = String(artist || '').trim();
+    if (a && t.toLowerCase().startsWith(a.toLowerCase() + ' - ')) {
+        t = t.slice(a.length + 3).trim();
+    } else if (t.includes(' - ')) {
+        const parts = t.split(' - ');
+        if (parts.length === 2 && a && parts[0].toLowerCase().includes(a.split(',')[0].trim().toLowerCase())) {
+            t = parts[1].trim();
+        }
     }
-    return { artist: String(artistHint || '').replace(/\s*-\s*Topic$/i, '').trim() || 'Unknown Artist', title: t || 'Unknown Song' };
+    return t || String(title || 'Unknown').trim();
 }
 
-async function searchYouTubeMusicTrack(query) {
+async function searchSpotifyTrack(query) {
     const q = String(query || '').trim();
-    if (!q) return { title: 'Unknown', artist: 'Unknown', albumCover: null };
+    if (!q) return { title: 'Unknown', artist: 'Unknown', albumCover: null, source: 'fallback' };
 
-    if (ytSearch) {
+    try {
+        const res = await axios.get('https://api.nexray.eu.cc/search/spotify', {
+            params: { q },
+            timeout: 12000,
+            headers: { 'User-Agent': 'Mozilla/5.0' }
+        });
+        const first = Array.isArray(res.data?.result) ? res.data.result[0] : null;
+        if (first && (first.title || first.name)) {
+            const artist = String(first.artist || first.artists || 'Unknown').trim();
+            const title = stripArtistFromTitle(first.title || first.name, artist);
+            return {
+                title,
+                artist,
+                albumCover: first.thumbnail || first.image || first.cover || null,
+                source: 'spotify'
+            };
+        }
+    } catch (_) {}
+
+    if (global.apiDinz && global.ApikeyDinz) {
         try {
-            const res = await ytSearch(`${q} official audio`);
-            const videos = Array.isArray(res?.videos) ? res.videos : [];
-            const pick = videos.find((v) => v.seconds > 60 && v.seconds < 600) || videos[0];
-            if (pick) {
-                const parsed = cleanTrackTitle(pick.title, pick.author?.name);
-                const thumb = pick.thumbnail || pick.image || (pick.videoId ? `https://i.ytimg.com/vi/${pick.videoId}/hqdefault.jpg` : null);
-                return { title: parsed.title, artist: parsed.artist, albumCover: thumb, videoId: pick.videoId };
+            const res = await axios.get(`${global.apiDinz}/search/spotify`, {
+                params: { apikey: global.ApikeyDinz, q },
+                timeout: 12000,
+                headers: { 'User-Agent': 'Mozilla/5.0' }
+            });
+            const list = res.data?.result || res.data?.data;
+            const first = Array.isArray(list) ? list[0] : null;
+            if (first && (first.title || first.name)) {
+                const artist = String(first.artist || first.artists || 'Unknown').trim();
+                const title = stripArtistFromTitle(first.title || first.name, artist);
+                return {
+                    title,
+                    artist,
+                    albumCover: first.thumbnail || first.image || first.cover || null,
+                    source: 'spotify'
+                };
             }
         } catch (_) {}
     }
 
-    if (ytFallback && typeof ytFallback.searchYouTube === 'function') {
-        try {
-            const list = await ytFallback.searchYouTube(`${q} song`, 3);
-            const pick = Array.isArray(list) ? list[0] : null;
-            if (pick) {
-                const parsed = cleanTrackTitle(pick.title, pick.author?.name || pick.channel);
-                return { title: parsed.title, artist: parsed.artist, albumCover: pick.thumbnail || pick.image || null };
-            }
-        } catch (_) {}
-    }
+    try {
+        const res = await axios.get('https://itunes.apple.com/search', {
+            params: { term: q, country: 'ID', entity: 'song', limit: 1 },
+            timeout: 10000
+        });
+        const first = Array.isArray(res.data?.results) ? res.data.results[0] : null;
+        if (first && first.trackName) {
+            const cover = first.artworkUrl100 ? String(first.artworkUrl100).replace('100x100bb', '600x600bb') : null;
+            return {
+                title: String(first.trackName).trim(),
+                artist: String(first.artistName || 'Unknown').trim(),
+                albumCover: cover,
+                source: 'itunes'
+            };
+        }
+    } catch (_) {}
 
-    const parsed = cleanTrackTitle(q);
-    return { title: parsed.title, artist: parsed.artist, albumCover: null };
+    try {
+        const res = await axios.get('https://api.deezer.com/search', {
+            params: { q, limit: 1 },
+            timeout: 10000
+        });
+        const first = Array.isArray(res.data?.data) ? res.data.data[0] : null;
+        if (first && first.title) {
+            return {
+                title: String(first.title).trim(),
+                artist: String(first.artist?.name || 'Unknown').trim(),
+                albumCover: first.album?.cover_big || first.album?.cover_medium || null,
+                source: 'deezer'
+            };
+        }
+    } catch (_) {}
+
+    if (q.includes(' - ')) {
+        const [a, ...rest] = q.split(' - ');
+        return { title: rest.join(' - ').trim(), artist: a.trim(), albumCover: null, source: 'manual' };
+    }
+    return { title: q, artist: 'Unknown Artist', albumCover: null, source: 'manual' };
 }
 
 function drawCoverImage(ctx, img, x, y, w, h) {
     if (!img) return;
     const iw = img.width || 1;
     const ih = img.height || 1;
-    const scale = Math.max(w / iw, h / ih);
-    const sw = w / scale;
-    const sh = h / scale;
+    const sc = Math.max(w / iw, h / ih);
+    const sw = w / sc;
+    const sh = h / sc;
     const sx = (iw - sw) / 2;
     const sy = (ih - sh) / 2;
     ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h);
 }
 
-// Seamless tile fill tanpa garis sambungan (memakai createPattern dari canvas 80x80)
 function fillTiledRect(ctx, tileImg, fallbackColor, x, y, w, h, tileSize = 40) {
     const rx = Math.floor(x);
     const ry = Math.floor(y);
@@ -171,33 +227,60 @@ function fillTiledRect(ctx, tileImg, fallbackColor, x, y, w, h, tileSize = 40) {
     ctx.restore();
 }
 
-function drawFitText(ctx, text, x, y, maxWidth, baseSize, { weight = '700', color = '#ffffff', align = 'left' } = {}) {
+function drawFixedText(ctx, text, x, y, maxWidth, fontSize, { weight = '600', color = '#ffffff', align = 'left' } = {}) {
     const str = String(text || '').trim();
     if (!str) return 0;
-    let size = baseSize * SCALE;
-    const minSize = Math.max(9.5 * SCALE, size * 0.52);
-    const fontFamily = '"DejaVu Sans", "Liberation Sans", Arial, sans-serif';
+    const px = fontSize * SCALE;
+    ctx.font = `${weight} ${px}px ${FONT_STACK}`;
     ctx.textAlign = align;
     ctx.textBaseline = 'top';
     ctx.fillStyle = color;
-
-    while (size > minSize) {
-        ctx.font = `${weight} ${size}px ${fontFamily}`;
-        if (ctx.measureText(str).width <= maxWidth * SCALE) break;
-        size -= 1;
-    }
-
     let out = str;
-    ctx.font = `${weight} ${size}px ${fontFamily}`;
     if (ctx.measureText(out).width > maxWidth * SCALE) {
-        while (out.length > 3 && ctx.measureText(out + '…').width > maxWidth * SCALE) {
+        while (out.length > 2 && ctx.measureText(out + '…').width > maxWidth * SCALE) {
             out = out.slice(0, -1);
         }
         out += '…';
     }
-    const measuredW = ctx.measureText(out).width;
+    const w = ctx.measureText(out).width;
     ctx.fillText(out, x * SCALE, y * SCALE);
-    return measuredW / SCALE;
+    return w / SCALE;
+}
+
+function drawWrappedFixedText(ctx, text, x, y, maxWidth, fontSize, lineHeight, { weight = '700', color = '#ffffff', maxLines = 2 } = {}) {
+    const str = String(text || '').trim();
+    if (!str) return;
+    const px = fontSize * SCALE;
+    ctx.font = `${weight} ${px}px ${FONT_STACK}`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = color;
+
+    const words = str.split(/\s+/);
+    const lines = [];
+    let current = '';
+    for (const word of words) {
+        const test = current ? `${current} ${word}` : word;
+        if (ctx.measureText(test).width <= maxWidth * SCALE) {
+            current = test;
+        } else {
+            if (current) lines.push(current);
+            current = word;
+            if (lines.length >= maxLines - 1) break;
+        }
+    }
+    if (current && lines.length < maxLines) lines.push(current);
+
+    lines.slice(0, maxLines).forEach((ln, idx) => {
+        let out = ln;
+        if (ctx.measureText(out).width > maxWidth * SCALE) {
+            while (out.length > 2 && ctx.measureText(out + '…').width > maxWidth * SCALE) {
+                out = out.slice(0, -1);
+            }
+            out += '…';
+        }
+        ctx.fillText(out, x * SCALE, (y + idx * lineHeight) * SCALE);
+    });
 }
 
 function escXml(str) {
@@ -214,18 +297,32 @@ function truncStr(str, max) {
     return s.length > max ? `${s.slice(0, max - 1)}…` : s;
 }
 
+function wrapXmlLines(str, maxChars, maxLines = 2) {
+    const words = String(str || '').trim().split(/\s+/);
+    const lines = [];
+    let cur = '';
+    for (const w of words) {
+        const test = cur ? `${cur} ${w}` : w;
+        if (test.length <= maxChars) {
+            cur = test;
+        } else {
+            if (cur) lines.push(cur);
+            cur = w;
+            if (lines.length >= maxLines - 1) break;
+        }
+    }
+    if (cur && lines.length < maxLines) lines.push(cur);
+    return lines.slice(0, maxLines).map((l) => truncStr(l, maxChars));
+}
+
 const TOP_SONGS3_SLOTS = [
-    { cover: { top: 187.41, size: 91.11 }, mask: { top: 215.93, left: 142.96, width: 212.59, height: 35.19 }, numberMask: { top: 224.07, height: 16.67 }, number: { top: 223.66 }, text: { left: 155.19 }, title: { top: 216.78 }, artist: { top: 234.34 } },
-    { cover: { top: 278.52, size: 82.22 }, mask: { top: 302.59, left: 134.07, width: 221.48, height: 31.85 }, numberMask: { top: 310.37, height: 17.41 }, number: { top: 309.95 }, text: { left: 146.67 }, title: { top: 303.44 }, artist: { top: 321 } },
-    { cover: { top: 361.11, size: 72.96 }, mask: { top: 380.74, left: 124.81, width: 230.74, height: 31.48 }, numberMask: { top: 388.52, height: 17.41 }, number: { top: 388.1 }, text: { left: 137.78 }, title: { top: 381.59 }, artist: { top: 398.78 } },
-    { cover: { top: 434.44, size: 63.33 }, mask: { top: 448.89, left: 115.19, width: 220.37, height: 31.48 }, numberMask: { top: 457.41, height: 17.04 }, number: { top: 456.99 }, text: { left: 128.15 }, title: { top: 449.74 }, artist: { top: 466.93 } },
-    { cover: { top: 498.15, size: 54.44 }, mask: { top: 507.78, left: 106.3, width: 220.26, height: 31.85 }, numberMask: { top: 516.67, height: 17.41 }, number: { top: 516.25 }, text: { left: 119.26 }, title: { top: 508.63 }, artist: { top: 526.19 } }
+    { cover: { top: 187.41, size: 89.5 }, mask: { top: 214, left: 142, width: 220, height: 42 }, numberMask: { top: 222, height: 22 }, number: { top: 223.66 }, text: { left: 155.19 }, title: { top: 216.78 }, artist: { top: 234.34 } },
+    { cover: { top: 279.5, size: 80.5 }, mask: { top: 300, left: 133, width: 228, height: 40 }, numberMask: { top: 308, height: 22 }, number: { top: 309.95 }, text: { left: 146.67 }, title: { top: 303.44 }, artist: { top: 321 } },
+    { cover: { top: 362.2, size: 71.2 }, mask: { top: 378, left: 124, width: 236, height: 40 }, numberMask: { top: 386, height: 22 }, number: { top: 388.1 }, text: { left: 137.78 }, title: { top: 381.59 }, artist: { top: 398.78 } },
+    { cover: { top: 435.5, size: 61.8 }, mask: { top: 446, left: 114, width: 240, height: 40 }, numberMask: { top: 455, height: 22 }, number: { top: 456.99 }, text: { left: 128.15 }, title: { top: 449.74 }, artist: { top: 466.93 } },
+    { cover: { top: 499.2, size: 53.5 }, mask: { top: 505, left: 105, width: 245, height: 40 }, numberMask: { top: 514, height: 22 }, number: { top: 516.25 }, text: { left: 119.26 }, title: { top: 508.63 }, artist: { top: 526.19 } }
 ];
 
-/**
- * Backup Renderer (100% Mandiri via Sharp + SVG Overlay, warna & posisi identik web!)
- * Tidak butuh node-canvas. Dipakai otomatis jika node-canvas error / belum terinstall, atau via `.wrapped backup`.
- */
 async function renderWrappedBackupSharp({ templateId, tpl, artists, songs, minutes, genre, photoBuf, coverBufs }) {
     if (!sharpMod) {
         throw new Error('Modul sharp tidak tersedia untuk backup renderer.');
@@ -236,17 +333,18 @@ async function renderWrappedBackupSharp({ templateId, tpl, artists, songs, minut
         ? sharpMod(bgBuf).resize(W, H, { fit: 'cover' })
         : sharpMod({ create: { width: W, height: H, channels: 4, background: { r: 31, g: 31, b: 31, alpha: 1 } } });
 
-    const composites = [];
+    const maskDefs = [];
+    const maskParts = [];
+    const imageComposites = [];
+    const textParts = [];
     const mainPhoto = photoBuf || coverBufs.find(Boolean) || null;
-    const svgDefs = [];
-    const svgParts = [];
 
     const addTilePattern = async (patId, tileFile) => {
         const tBuf = await loadAssetBuffer(tileFile);
         if (!tBuf) return null;
         const b64 = tBuf.toString('base64');
         const ts = 40 * SCALE;
-        svgDefs.push(
+        maskDefs.push(
             `<pattern id="${patId}" patternUnits="userSpaceOnUse" width="${ts}" height="${ts}">` +
             `<image href="data:image/jpeg;base64,${b64}" width="${ts}" height="${ts}"/>` +
             `</pattern>`
@@ -257,46 +355,49 @@ async function renderWrappedBackupSharp({ templateId, tpl, artists, songs, minut
     if (templateId === 'summary') {
         const tileFill = (await addTilePattern('tile2026', 'bg-2026-tile.jpg')) || '#1F1F1F';
         const txtCol = '#F3968F';
-
-        // Foto utama (top:39, left:60.5, width:279.6, height:281)
         const px = Math.round(60.5 * SCALE);
         const py = Math.round(39 * SCALE);
         const pw = Math.round(279.6 * SCALE);
         const ph = Math.round(281 * SCALE);
-        svgParts.push(`<rect x="${px}" y="${py}" width="${pw}" height="${ph}" fill="#1F1F1F"/>`);
+
+        maskParts.push(
+            `<rect x="${px}" y="${py}" width="${pw}" height="${ph}" fill="#1F1F1F"/>`,
+            `<rect x="${25 * SCALE}" y="${398 * SCALE}" width="${180 * SCALE}" height="${120 * SCALE}" fill="${tileFill}"/>`,
+            `<rect x="${205 * SCALE}" y="${398 * SCALE}" width="${175 * SCALE}" height="${120 * SCALE}" fill="${tileFill}"/>`,
+            `<rect x="${25 * SCALE}" y="${560 * SCALE}" width="${180 * SCALE}" height="${44 * SCALE}" fill="${tileFill}"/>`,
+            `<rect x="${205 * SCALE}" y="${560 * SCALE}" width="${175 * SCALE}" height="${74 * SCALE}" fill="${tileFill}"/>`
+        );
+
         if (mainPhoto) {
             try {
                 const resized = await sharpMod(mainPhoto).resize(pw, ph, { fit: 'cover' }).png().toBuffer();
-                composites.push({ input: resized, left: px, top: py });
+                imageComposites.push({ input: resized, left: px, top: py });
             } catch (_) {}
         }
 
-        // Mask teks bawaan dengan tile gelap #1F1F1F (persis web!)
-        svgParts.push(
-            `<rect x="${25 * SCALE}" y="${398 * SCALE}" width="${180 * SCALE}" height="${120 * SCALE}" fill="${tileFill}"/>`,
-            `<rect x="${205 * SCALE}" y="${398 * SCALE}" width="${175 * SCALE}" height="${120 * SCALE}" fill="${tileFill}"/>`,
-            `<rect x="${25 * SCALE}" y="${560 * SCALE}" width="${180 * SCALE}" height="${42 * SCALE}" fill="${tileFill}"/>`,
-            `<rect x="${205 * SCALE}" y="${560 * SCALE}" width="${175 * SCALE}" height="${70 * SCALE}" fill="${tileFill}"/>`
-        );
-
         artists.forEach((a, i) => {
             const y = Math.round((416 + i * 22.22) * SCALE);
-            svgParts.push(
-                `<text x="${30 * SCALE}" y="${y}" font-family="DejaVu Sans, Arial, sans-serif" font-size="${16 * SCALE}" font-weight="600" fill="${txtCol}">${i + 1}</text>`,
-                `<text x="${47 * SCALE}" y="${y}" font-family="DejaVu Sans, Arial, sans-serif" font-size="${16 * SCALE}" font-weight="600" fill="${txtCol}">${escXml(truncStr(a, 16))}</text>`
+            textParts.push(
+                `<text x="${30 * SCALE}" y="${y}" font-family="DejaVu Sans, Arial, sans-serif" font-size="${16.5 * SCALE}" font-weight="600" fill="${txtCol}">${i + 1}</text>`,
+                `<text x="${47 * SCALE}" y="${y}" font-family="DejaVu Sans, Arial, sans-serif" font-size="${16.5 * SCALE}" font-weight="600" fill="${txtCol}">${escXml(truncStr(a, 15))}</text>`
             );
         });
         songs.forEach((s, i) => {
             const y = Math.round((416 + i * 22.22) * SCALE);
-            svgParts.push(
-                `<text x="${210 * SCALE}" y="${y}" font-family="DejaVu Sans, Arial, sans-serif" font-size="${16 * SCALE}" font-weight="600" fill="${txtCol}">${i + 1}</text>`,
-                `<text x="${226 * SCALE}" y="${y}" font-family="DejaVu Sans, Arial, sans-serif" font-size="${16 * SCALE}" font-weight="600" fill="${txtCol}">${escXml(truncStr(s.title, 16))}</text>`
+            textParts.push(
+                `<text x="${210 * SCALE}" y="${y}" font-family="DejaVu Sans, Arial, sans-serif" font-size="${16.5 * SCALE}" font-weight="600" fill="${txtCol}">${i + 1}</text>`,
+                `<text x="${226 * SCALE}" y="${y}" font-family="DejaVu Sans, Arial, sans-serif" font-size="${16.5 * SCALE}" font-weight="600" fill="${txtCol}">${escXml(truncStr(s.title, 15))}</text>`
             );
         });
-        svgParts.push(
-            `<text x="${30.4 * SCALE}" y="${592 * SCALE}" font-family="DejaVu Sans, Arial, sans-serif" font-size="${28 * SCALE}" font-weight="700" fill="${txtCol}">${escXml(truncStr(minutes, 12))}</text>`,
-            `<text x="${210.4 * SCALE}" y="${592 * SCALE}" font-family="DejaVu Sans, Arial, sans-serif" font-size="${26 * SCALE}" font-weight="700" fill="${txtCol}">${escXml(truncStr(genre, 14))}</text>`
+        textParts.push(
+            `<text x="${30.4 * SCALE}" y="${592 * SCALE}" font-family="DejaVu Sans, Arial, sans-serif" font-size="${28 * SCALE}" font-weight="700" fill="${txtCol}">${escXml(truncStr(minutes, 11))}</text>`
         );
+        const gLines = wrapXmlLines(genre, 11, 2);
+        gLines.forEach((gl, gi) => {
+            textParts.push(
+                `<text x="${210.4 * SCALE}" y="${(592 + gi * 32) * SCALE}" font-family="DejaVu Sans, Arial, sans-serif" font-size="${28 * SCALE}" font-weight="700" fill="${txtCol}">${escXml(gl)}</text>`
+            );
+        });
 
     } else if (templateId === 'summary2' || templateId === 'summary3') {
         const isDark = templateId === 'summary2';
@@ -307,30 +408,38 @@ async function renderWrappedBackupSharp({ templateId, tpl, artists, songs, minut
         const pw = Math.round(285 * SCALE);
         const ph = Math.round(281 * SCALE);
 
+        maskParts.push(
+            `<rect x="${px}" y="${py}" width="${pw}" height="${ph}" fill="${maskCol}"/>`,
+            `<rect x="${27 * SCALE}" y="${376 * SCALE}" width="${168 * SCALE}" height="${135 * SCALE}" fill="${maskCol}"/>`,
+            `<rect x="${200 * SCALE}" y="${376 * SCALE}" width="${175 * SCALE}" height="${135 * SCALE}" fill="${maskCol}"/>`,
+            `<rect x="${27 * SCALE}" y="${544 * SCALE}" width="${168 * SCALE}" height="${54 * SCALE}" fill="${maskCol}"/>`,
+            `<rect x="${200 * SCALE}" y="${544 * SCALE}" width="${175 * SCALE}" height="${80 * SCALE}" fill="${maskCol}"/>`
+        );
+
         if (mainPhoto) {
             try {
                 const resized = await sharpMod(mainPhoto).resize(pw, ph, { fit: 'cover' }).png().toBuffer();
-                composites.push({ input: resized, left: px, top: py });
+                imageComposites.push({ input: resized, left: px, top: py });
             } catch (_) {}
         }
-        svgParts.push(
-            `<rect x="${27 * SCALE}" y="${376 * SCALE}" width="${168 * SCALE}" height="${135 * SCALE}" fill="${maskCol}"/>`,
-            `<rect x="${200 * SCALE}" y="${376 * SCALE}" width="${175 * SCALE}" height="${135 * SCALE}" fill="${maskCol}"/>`,
-            `<rect x="${27 * SCALE}" y="${544 * SCALE}" width="${168 * SCALE}" height="${52 * SCALE}" fill="${maskCol}"/>`,
-            `<rect x="${200 * SCALE}" y="${544 * SCALE}" width="${175 * SCALE}" height="${78 * SCALE}" fill="${maskCol}"/>`
-        );
+
         artists.forEach((a, i) => {
             const y = Math.round((396 + i * 24) * SCALE);
-            svgParts.push(`<text x="${30 * SCALE}" y="${y}" font-family="DejaVu Sans, Arial, sans-serif" font-size="${16 * SCALE}" font-weight="700" fill="${txtCol}">${i + 1}  ${escXml(truncStr(a, 15))}</text>`);
+            textParts.push(`<text x="${30 * SCALE}" y="${y}" font-family="DejaVu Sans, Arial, sans-serif" font-size="${16.5 * SCALE}" font-weight="700" fill="${txtCol}">${i + 1}  ${escXml(truncStr(a, 14))}</text>`);
         });
         songs.forEach((s, i) => {
             const y = Math.round((396 + i * 24) * SCALE);
-            svgParts.push(`<text x="${205 * SCALE}" y="${y}" font-family="DejaVu Sans, Arial, sans-serif" font-size="${16 * SCALE}" font-weight="700" fill="${txtCol}">${i + 1}  ${escXml(truncStr(s.title, 15))}</text>`);
+            textParts.push(`<text x="${205 * SCALE}" y="${y}" font-family="DejaVu Sans, Arial, sans-serif" font-size="${16.5 * SCALE}" font-weight="700" fill="${txtCol}">${i + 1}  ${escXml(truncStr(s.title, 14))}</text>`);
         });
-        svgParts.push(
-            `<text x="${30 * SCALE}" y="${580 * SCALE}" font-family="DejaVu Sans, Arial, sans-serif" font-size="${32 * SCALE}" font-weight="800" fill="${txtCol}">${escXml(truncStr(minutes, 11))}</text>`,
-            `<text x="${205 * SCALE}" y="${580 * SCALE}" font-family="DejaVu Sans, Arial, sans-serif" font-size="${28 * SCALE}" font-weight="800" fill="${txtCol}">${escXml(truncStr(genre, 13))}</text>`
+        textParts.push(
+            `<text x="${30 * SCALE}" y="${580 * SCALE}" font-family="DejaVu Sans, Arial, sans-serif" font-size="${32 * SCALE}" font-weight="800" fill="${txtCol}">${escXml(truncStr(minutes, 10))}</text>`
         );
+        const gLines = wrapXmlLines(genre, 10, 2);
+        gLines.forEach((gl, gi) => {
+            textParts.push(
+                `<text x="${205 * SCALE}" y="${(580 + gi * 34) * SCALE}" font-family="DejaVu Sans, Arial, sans-serif" font-size="${32 * SCALE}" font-weight="800" fill="${txtCol}">${escXml(gl)}</text>`
+            );
+        });
 
     } else if (templateId === 'top-songs3') {
         const tileFill = (await addTilePattern('tilesong2', 'bg-song2-tile.jpg')) || '#1F1F1F';
@@ -338,23 +447,26 @@ async function renderWrappedBackupSharp({ templateId, tpl, artists, songs, minut
         for (let i = 0; i < 5; i++) {
             const sl = TOP_SONGS3_SLOTS[i];
             const cx = Math.round(50.85 * SCALE);
-            const cy = Math.round((sl.cover.top - 1) * SCALE);
-            const cs = Math.round((sl.cover.size + 2) * SCALE);
-            svgParts.push(
-                `<rect x="${cx}" y="${cy}" width="${cs}" height="${cs}" fill="${tileFill}"/>`,
-                `<rect x="${24.44 * SCALE}" y="${sl.numberMask.top * SCALE}" width="${22 * SCALE}" height="${(sl.numberMask.height + 2) * SCALE}" fill="${tileFill}"/>`,
-                `<rect x="${sl.mask.left * SCALE}" y="${(sl.mask.top - 2) * SCALE}" width="${(sl.mask.width + 6) * SCALE}" height="${(sl.mask.height + 6) * SCALE}" fill="${tileFill}"/>`
+            const cy = Math.round(sl.cover.top * SCALE);
+            const cs = Math.round(sl.cover.size * SCALE);
+
+            maskParts.push(
+                `<rect x="${cx - 2}" y="${cy - 2}" width="${cs + 4}" height="${cs + 4}" fill="${tileFill}"/>`,
+                `<rect x="${24.44 * SCALE}" y="${sl.numberMask.top * SCALE}" width="${22 * SCALE}" height="${sl.numberMask.height * SCALE}" fill="${tileFill}"/>`,
+                `<rect x="${sl.mask.left * SCALE}" y="${sl.mask.top * SCALE}" width="${sl.mask.width * SCALE}" height="${sl.mask.height * SCALE}" fill="${tileFill}"/>`
             );
+
             if (coverBufs[i]) {
                 try {
                     const cov = await sharpMod(coverBufs[i]).resize(cs, cs, { fit: 'cover' }).png().toBuffer();
-                    composites.push({ input: cov, left: cx, top: cy });
+                    imageComposites.push({ input: cov, left: cx, top: cy });
                 } catch (_) {}
             }
-            svgParts.push(
+
+            textParts.push(
                 `<text x="${30.37 * SCALE}" y="${(sl.number.top + 16) * SCALE}" font-family="DejaVu Sans, Arial, sans-serif" font-size="${18 * SCALE}" font-weight="600" fill="${txtCol}">${i + 1}</text>`,
-                `<text x="${sl.text.left * SCALE}" y="${(sl.title.top + 13) * SCALE}" font-family="DejaVu Sans, Arial, sans-serif" font-size="${14.5 * SCALE}" font-weight="800" fill="${txtCol}">${escXml(truncStr(songs[i].title, 22))}</text>`,
-                `<text x="${sl.text.left * SCALE}" y="${(sl.artist.top + 12) * SCALE}" font-family="DejaVu Sans, Arial, sans-serif" font-size="${13 * SCALE}" font-weight="500" fill="${txtCol}">${escXml(truncStr(songs[i].artist, 25))}</text>`
+                `<text x="${sl.text.left * SCALE}" y="${(sl.title.top + 13) * SCALE}" font-family="DejaVu Sans, Arial, sans-serif" font-size="${14.6 * SCALE}" font-weight="800" fill="${txtCol}">${escXml(truncStr(songs[i].title, 21))}</text>`,
+                `<text x="${sl.text.left * SCALE}" y="${(sl.artist.top + 12) * SCALE}" font-family="DejaVu Sans, Arial, sans-serif" font-size="${13.4 * SCALE}" font-weight="500" fill="${txtCol}">${escXml(truncStr(songs[i].artist, 25))}</text>`
             );
         }
 
@@ -370,26 +482,26 @@ async function renderWrappedBackupSharp({ templateId, tpl, artists, songs, minut
         for (let i = 0; i < 5; i++) {
             const r = rows[i];
             const sz = Math.round(74 * SCALE);
-            svgParts.push(`<rect x="${r.albumLeft * SCALE}" y="${r.albumTop * SCALE}" width="${sz}" height="${sz + 2}" fill="#292929"/>`);
+            maskParts.push(`<rect x="${r.albumLeft * SCALE}" y="${r.albumTop * SCALE}" width="${sz}" height="${sz + 2}" fill="#292929"/>`);
             if (coverBufs[i]) {
                 try {
                     const cov = await sharpMod(coverBufs[i]).resize(sz, sz, { fit: 'cover' }).png().toBuffer();
-                    composites.push({ input: cov, left: Math.round(r.albumLeft * SCALE), top: Math.round(r.albumTop * SCALE) });
+                    imageComposites.push({ input: cov, left: Math.round(r.albumLeft * SCALE), top: Math.round(r.albumTop * SCALE) });
                 } catch (_) {}
             }
             if (isBadge) {
-                const label = truncStr(songs[i].title, 18);
-                const badgeW = Math.min(210, Math.max(60, label.length * 10.5 + 18));
-                svgParts.push(
-                    `<rect x="${r.textLeft * SCALE}" y="${(r.textTop - 3) * SCALE}" width="${225 * SCALE}" height="${34 * SCALE}" fill="#292929"/>`,
+                const label = truncStr(songs[i].title, 17);
+                const badgeW = Math.min(210, Math.max(52, label.length * 10.2 + 18));
+                maskParts.push(`<rect x="${r.textLeft * SCALE}" y="${(r.textTop - 3) * SCALE}" width="${225 * SCALE}" height="${34 * SCALE}" fill="#292929"/>`);
+                textParts.push(
                     `<rect x="${r.textLeft * SCALE}" y="${r.textTop * SCALE}" width="${badgeW * SCALE}" height="${24 * SCALE}" fill="#eff0eb"/>`,
                     `<text x="${(r.textLeft + 8) * SCALE}" y="${(r.textTop + 18) * SCALE}" font-family="DejaVu Sans, Arial, sans-serif" font-size="${17 * SCALE}" font-weight="800" fill="#272727">${escXml(label)}</text>`
                 );
             } else {
-                svgParts.push(
-                    `<rect x="${r.textLeft * SCALE}" y="${r.textTop * SCALE}" width="${215 * SCALE}" height="${65 * SCALE}" fill="#292929"/>`,
-                    `<text x="${r.textLeft * SCALE}" y="${(r.textTop + 17) * SCALE}" font-family="DejaVu Sans, Arial, sans-serif" font-size="${17.5 * SCALE}" font-weight="800" fill="#eff0eb">${escXml(truncStr(songs[i].title, 20))}</text>`,
-                    `<text x="${r.textLeft * SCALE}" y="${(r.textTop + 36) * SCALE}" font-family="DejaVu Sans, Arial, sans-serif" font-size="${13 * SCALE}" font-weight="500" fill="#eff0eb">${escXml(truncStr(songs[i].artist, 25))}</text>`
+                maskParts.push(`<rect x="${r.textLeft * SCALE}" y="${r.textTop * SCALE}" width="${215 * SCALE}" height="${65 * SCALE}" fill="#292929"/>`);
+                textParts.push(
+                    `<text x="${r.textLeft * SCALE}" y="${(r.textTop + 17) * SCALE}" font-family="DejaVu Sans, Arial, sans-serif" font-size="${17.5 * SCALE}" font-weight="800" fill="#eff0eb">${escXml(truncStr(songs[i].title, 19))}</text>`,
+                    `<text x="${r.textLeft * SCALE}" y="${(r.textTop + 37) * SCALE}" font-family="DejaVu Sans, Arial, sans-serif" font-size="${13 * SCALE}" font-weight="500" fill="#eff0eb">${escXml(truncStr(songs[i].artist, 25))}</text>`
                 );
             }
         }
@@ -406,32 +518,44 @@ async function renderWrappedBackupSharp({ templateId, tpl, artists, songs, minut
         for (let i = 0; i < 5; i++) {
             const g = grid[i];
             const sz = Math.round(g.size * SCALE);
+            maskParts.push(
+                `<rect x="${Math.round(g.left * SCALE)}" y="${Math.round(g.top * SCALE)}" width="${sz}" height="${sz}" fill="#eff0eb"/>`,
+                `<rect x="${49 * SCALE}" y="${txts[i] * SCALE}" width="${325 * SCALE}" height="${44 * SCALE}" fill="#eff0eb"/>`
+            );
             if (coverBufs[i]) {
                 try {
                     const cov = await sharpMod(coverBufs[i]).resize(sz, sz, { fit: 'cover' }).png().toBuffer();
-                    composites.push({ input: cov, left: Math.round(g.left * SCALE), top: Math.round(g.top * SCALE) });
+                    imageComposites.push({ input: cov, left: Math.round(g.left * SCALE), top: Math.round(g.top * SCALE) });
                 } catch (_) {}
             }
-            svgParts.push(
+            textParts.push(
                 `<rect x="${(g.left + g.size - 22) * SCALE}" y="${(g.top + g.size - 22) * SCALE}" width="${22 * SCALE}" height="${22 * SCALE}" fill="#eff0eb"/>`,
                 `<text x="${(g.left + g.size - 15) * SCALE}" y="${(g.top + g.size - 6) * SCALE}" font-family="DejaVu Sans, Arial, sans-serif" font-size="${15 * SCALE}" font-weight="800" fill="#000000">${i + 1}</text>`,
-                `<rect x="${49 * SCALE}" y="${txts[i] * SCALE}" width="${325 * SCALE}" height="${44 * SCALE}" fill="#eff0eb"/>`,
-                `<text x="${54 * SCALE}" y="${(txts[i] + 19) * SCALE}" font-family="DejaVu Sans, Arial, sans-serif" font-size="${17 * SCALE}" font-weight="800" fill="#232323">${escXml(truncStr(songs[i].title, 26))}</text>`,
-                `<text x="${54 * SCALE}" y="${(txts[i] + 37) * SCALE}" font-family="DejaVu Sans, Arial, sans-serif" font-size="${13.5 * SCALE}" font-weight="500" fill="#232323">${escXml(truncStr(songs[i].artist, 32))}</text>`
+                `<text x="${54 * SCALE}" y="${(txts[i] + 19) * SCALE}" font-family="DejaVu Sans, Arial, sans-serif" font-size="${17 * SCALE}" font-weight="800" fill="#232323">${escXml(truncStr(songs[i].title, 24))}</text>`,
+                `<text x="${54 * SCALE}" y="${(txts[i] + 37) * SCALE}" font-family="DejaVu Sans, Arial, sans-serif" font-size="${13.5 * SCALE}" font-weight="500" fill="#232323">${escXml(truncStr(songs[i].artist, 30))}</text>`
             );
         }
     }
 
-    const svgOverlay = Buffer.from(
+    const maskSvg = Buffer.from(
         `<svg width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg">` +
-        (svgDefs.length ? `<defs>${svgDefs.join('')}</defs>` : '') +
-        `${svgParts.join('')}</svg>`
+        (maskDefs.length ? `<defs>${maskDefs.join('')}</defs>` : '') +
+        `${maskParts.join('')}</svg>`
     );
-    composites.push({ input: svgOverlay, left: 0, top: 0 });
-    return baseImg.composite(composites).png().toBuffer();
+    const textSvg = Buffer.from(
+        `<svg width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg">${textParts.join('')}</svg>`
+    );
+
+    const orderedComposites = [
+        { input: maskSvg, left: 0, top: 0 },
+        ...imageComposites,
+        { input: textSvg, left: 0, top: 0 }
+    ];
+    return baseImg.composite(orderedComposites).png().toBuffer();
 }
 
 async function renderWrappedBuffer(input = {}) {
+    ensureCanvasFont();
     const templateId = resolveTemplateId(input.template);
     const tpl = TEMPLATES[templateId] || TEMPLATES.summary;
 
@@ -490,7 +614,6 @@ async function renderWrappedBuffer(input = {}) {
             mainPhotoImg = coverImgs.find(Boolean) || null;
         }
 
-        // ==================== RENDER PER TEMPLATE (100% IDENTIK WEB) ====================
         if (templateId === 'summary') {
             const tile = await loadAssetImage('bg-2026-tile.jpg');
             const bgCol = '#1F1F1F';
@@ -502,21 +625,21 @@ async function renderWrappedBuffer(input = {}) {
 
             fillTiledRect(ctx, tile, bgCol, 25 * SCALE, 398 * SCALE, 180 * SCALE, 120 * SCALE, 40);
             fillTiledRect(ctx, tile, bgCol, 205 * SCALE, 398 * SCALE, 175 * SCALE, 120 * SCALE, 40);
-            fillTiledRect(ctx, tile, bgCol, 25 * SCALE, 560 * SCALE, 180 * SCALE, 42 * SCALE, 40);
-            fillTiledRect(ctx, tile, bgCol, 205 * SCALE, 560 * SCALE, 175 * SCALE, 70 * SCALE, 40);
+            fillTiledRect(ctx, tile, bgCol, 25 * SCALE, 560 * SCALE, 180 * SCALE, 44 * SCALE, 40);
+            fillTiledRect(ctx, tile, bgCol, 205 * SCALE, 560 * SCALE, 175 * SCALE, 74 * SCALE, 40);
 
             artists.forEach((name, idx) => {
                 const y = 400.5 + idx * 22.22;
-                drawFitText(ctx, String(idx + 1), 30, y, 16, 17, { weight: '600', color: txtCol });
-                drawFitText(ctx, name, 47, y, 155, 17, { weight: '600', color: txtCol });
+                drawFixedText(ctx, String(idx + 1), 30, y, 16, 17, { weight: '600', color: txtCol });
+                drawFixedText(ctx, name, 47, y, 152, 17, { weight: '600', color: txtCol });
             });
             songs.forEach((s, idx) => {
                 const y = 400.5 + idx * 22.22;
-                drawFitText(ctx, String(idx + 1), 210, y, 15, 17, { weight: '600', color: txtCol });
-                drawFitText(ctx, s.title, 226, y, 150, 17, { weight: '600', color: txtCol });
+                drawFixedText(ctx, String(idx + 1), 210, y, 15, 17, { weight: '600', color: txtCol });
+                drawFixedText(ctx, s.title, 226, y, 148, 17, { weight: '600', color: txtCol });
             });
-            drawFitText(ctx, minutes, 30.4, 564, 172, 29, { weight: '700', color: txtCol });
-            drawFitText(ctx, genre, 210.4, 564, 162, 29, { weight: '700', color: txtCol });
+            drawFixedText(ctx, minutes, 30.4, 564, 170, 29, { weight: '700', color: txtCol });
+            drawWrappedFixedText(ctx, genre, 210.4, 564, 160, 29, 32.6, { weight: '700', color: txtCol, maxLines: 2 });
 
         } else if (templateId === 'summary2' || templateId === 'summary3') {
             const isDark = templateId === 'summary2';
@@ -533,36 +656,36 @@ async function renderWrappedBuffer(input = {}) {
             ctx.fillStyle = maskBg;
             ctx.fillRect(27 * SCALE, 376 * SCALE, 168 * SCALE, 135 * SCALE);
             ctx.fillRect(200 * SCALE, 376 * SCALE, 175 * SCALE, 135 * SCALE);
-            ctx.fillRect(27 * SCALE, 544 * SCALE, 168 * SCALE, 52 * SCALE);
-            ctx.fillRect(200 * SCALE, 544 * SCALE, 175 * SCALE, 78 * SCALE);
+            ctx.fillRect(27 * SCALE, 544 * SCALE, 168 * SCALE, 54 * SCALE);
+            ctx.fillRect(200 * SCALE, 544 * SCALE, 175 * SCALE, 80 * SCALE);
 
             artists.forEach((name, idx) => {
                 const y = 380 + idx * 24;
-                drawFitText(ctx, String(idx + 1), 30, y, 18, 17, { weight: '800', color: txtCol });
-                drawFitText(ctx, name, 49, y, 145, 16.5, { weight: '700', color: txtCol });
+                drawFixedText(ctx, String(idx + 1), 30, y, 18, 17, { weight: '800', color: txtCol });
+                drawFixedText(ctx, name, 49, y, 144, 17, { weight: '700', color: txtCol });
             });
             songs.forEach((s, idx) => {
                 const y = 380 + idx * 24;
-                drawFitText(ctx, String(idx + 1), 206, y, 18, 17, { weight: '800', color: txtCol });
-                drawFitText(ctx, s.title, 225, y, 148, 16.5, { weight: '700', color: txtCol });
+                drawFixedText(ctx, String(idx + 1), 206, y, 18, 17, { weight: '800', color: txtCol });
+                drawFixedText(ctx, s.title, 225, y, 146, 17, { weight: '700', color: txtCol });
             });
-            drawFitText(ctx, minutes, 30, 548, 165, 34, { weight: '800', color: txtCol });
-            drawFitText(ctx, genre, 205, 548, 165, 30, { weight: '800', color: txtCol });
+            drawFixedText(ctx, minutes, 30, 548, 165, 34, { weight: '800', color: txtCol });
+            drawWrappedFixedText(ctx, genre, 205, 548, 165, 34, 36, { weight: '800', color: txtCol, maxLines: 2 });
 
         } else if (templateId === 'top-songs3') {
             const tile = await loadAssetImage('bg-song2-tile.jpg');
             const bgCol = '#1F1F1F';
             const txtCol = '#F7958C';
             TOP_SONGS3_SLOTS.forEach((sl, idx) => {
-                fillTiledRect(ctx, tile, bgCol, 50.85 * SCALE, (sl.cover.top - 1) * SCALE, (sl.cover.size + 2) * SCALE, (sl.cover.size + 2) * SCALE, 40);
-                fillTiledRect(ctx, tile, bgCol, 24.44 * SCALE, sl.numberMask.top * SCALE, 22 * SCALE, (sl.numberMask.height + 2) * SCALE, 40);
-                fillTiledRect(ctx, tile, bgCol, sl.mask.left * SCALE, (sl.mask.top - 2) * SCALE, (sl.mask.width + 6) * SCALE, (sl.mask.height + 6) * SCALE, 40);
+                fillTiledRect(ctx, tile, bgCol, (50.85 - 1) * SCALE, (sl.cover.top - 1) * SCALE, (sl.cover.size + 2) * SCALE, (sl.cover.size + 2) * SCALE, 40);
+                fillTiledRect(ctx, tile, bgCol, 24.44 * SCALE, sl.numberMask.top * SCALE, 22 * SCALE, sl.numberMask.height * SCALE, 40);
+                fillTiledRect(ctx, tile, bgCol, sl.mask.left * SCALE, sl.mask.top * SCALE, sl.mask.width * SCALE, sl.mask.height * SCALE, 40);
                 if (coverImgs[idx]) {
-                    drawCoverImage(ctx, coverImgs[idx], 50.85 * SCALE, (sl.cover.top - 1) * SCALE, (sl.cover.size + 2) * SCALE, (sl.cover.size + 2) * SCALE);
+                    drawCoverImage(ctx, coverImgs[idx], 50.85 * SCALE, sl.cover.top * SCALE, sl.cover.size * SCALE, sl.cover.size * SCALE);
                 }
-                drawFitText(ctx, String(idx + 1), 30.37, sl.number.top, 20, 18.2, { weight: '600', color: txtCol });
-                drawFitText(ctx, songs[idx].title, sl.text.left, sl.title.top, 355.56 - sl.text.left, 14.6, { weight: '800', color: txtCol });
-                drawFitText(ctx, songs[idx].artist, sl.text.left, sl.artist.top, 355.56 - sl.text.left, 13.5, { weight: '500', color: txtCol });
+                drawFixedText(ctx, String(idx + 1), 30.37, sl.number.top, 20, 18.2, { weight: '600', color: txtCol });
+                drawFixedText(ctx, songs[idx].title, sl.text.left, sl.title.top, 355.56 - sl.text.left, 14.6, { weight: '800', color: txtCol });
+                drawFixedText(ctx, songs[idx].artist, sl.text.left, sl.artist.top, 355.56 - sl.text.left, 13.5, { weight: '500', color: txtCol });
             });
 
         } else if (templateId === 'top-songs') {
@@ -579,8 +702,8 @@ async function renderWrappedBuffer(input = {}) {
                 if (coverImgs[idx]) drawCoverImage(ctx, coverImgs[idx], r.albumLeft * SCALE, r.albumTop * SCALE, 74 * SCALE, 74 * SCALE);
                 ctx.fillStyle = '#292929';
                 ctx.fillRect(r.textLeft * SCALE, r.textTop * SCALE, 215 * SCALE, 65 * SCALE);
-                drawFitText(ctx, songs[idx].title, r.textLeft, r.textTop, 195, 18, { weight: '800', color: '#eff0eb' });
-                drawFitText(ctx, songs[idx].artist, r.textLeft, r.textTop + 21, 195, 13, { weight: '500', color: '#eff0eb' });
+                drawFixedText(ctx, songs[idx].title, r.textLeft, r.textTop, 195, 18, { weight: '800', color: '#eff0eb' });
+                drawFixedText(ctx, songs[idx].artist, r.textLeft, r.textTop + 21, 195, 13, { weight: '500', color: '#eff0eb' });
             });
 
         } else if (templateId === 'top-songs2') {
@@ -595,16 +718,14 @@ async function renderWrappedBuffer(input = {}) {
                 ctx.fillStyle = '#292929';
                 ctx.fillRect(r.albumLeft * SCALE, r.albumTop * SCALE, 74 * SCALE, 75 * SCALE);
                 if (coverImgs[idx]) drawCoverImage(ctx, coverImgs[idx], r.albumLeft * SCALE, r.albumTop * SCALE, 74 * SCALE, 74 * SCALE);
-                // Tutup teks lama dulu dengan #292929
                 ctx.fillStyle = '#292929';
                 ctx.fillRect(r.textLeft * SCALE, (r.textTop - 3) * SCALE, 225 * SCALE, 34 * SCALE);
-                // Ukur lebar teks dulu agar badge putih #eff0eb pas selebar teks (seperti web!)
-                ctx.font = `800 ${17.5 * SCALE}px "DejaVu Sans", Arial, sans-serif`;
+                ctx.font = `800 ${17.5 * SCALE}px ${FONT_STACK}`;
                 const textW = Math.min(194, ctx.measureText(songs[idx].title).width / SCALE);
                 const badgeW = Math.max(40, Math.min(210, textW + 16));
                 ctx.fillStyle = '#eff0eb';
                 ctx.fillRect(r.textLeft * SCALE, r.textTop * SCALE, badgeW * SCALE, 24 * SCALE);
-                drawFitText(ctx, songs[idx].title, r.textLeft + 8, r.textTop + 3, 194, 17.5, { weight: '800', color: '#272727' });
+                drawFixedText(ctx, songs[idx].title, r.textLeft + 8, r.textTop + 3, 194, 17.5, { weight: '800', color: '#272727' });
             });
 
         } else if (templateId === 'top-albums') {
@@ -622,13 +743,13 @@ async function renderWrappedBuffer(input = {}) {
                 if (coverImgs[idx]) drawCoverImage(ctx, coverImgs[idx], g.left * SCALE, g.top * SCALE, g.size * SCALE, g.size * SCALE);
                 ctx.fillStyle = '#eff0eb';
                 ctx.fillRect((g.left + g.size - 22) * SCALE, (g.top + g.size - 22) * SCALE, 22 * SCALE, 22 * SCALE);
-                drawFitText(ctx, String(idx + 1), g.left + g.size - 16, g.top + g.size - 19, 18, 15, { weight: '800', color: '#000000' });
+                drawFixedText(ctx, String(idx + 1), g.left + g.size - 16, g.top + g.size - 19, 18, 15, { weight: '800', color: '#000000' });
             });
             txts.forEach((y, idx) => {
                 ctx.fillStyle = '#eff0eb';
                 ctx.fillRect(49 * SCALE, y * SCALE, 325 * SCALE, 44 * SCALE);
-                drawFitText(ctx, songs[idx].title, 54, y + 3, 315, 17.5, { weight: '800', color: '#232323' });
-                drawFitText(ctx, songs[idx].artist, 54, y + 23, 315, 13.5, { weight: '500', color: '#232323' });
+                drawFixedText(ctx, songs[idx].title, 54, y + 3, 315, 17.5, { weight: '800', color: '#232323' });
+                drawFixedText(ctx, songs[idx].artist, 54, y + 23, 315, 13.5, { weight: '500', color: '#232323' });
             });
         }
 
@@ -644,6 +765,6 @@ async function renderWrappedBuffer(input = {}) {
 module.exports = {
     TEMPLATES,
     resolveTemplateId,
-    searchYouTubeMusicTrack,
+    searchSpotifyTrack,
     renderWrappedBuffer
 };

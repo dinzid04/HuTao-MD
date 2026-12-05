@@ -1,11 +1,47 @@
-/**
- * Custom Spotify Wrapped Maker (.spotifywrapped / .wrapped)
- * - Mode Otomatis (auto): tinggal masukkan daftar lagu/artis -> ambil judul, artis, dan cover album HD dari YouTube Music!
- * - Mode Manual (manual): custom bebas artis, lagu, menit, genre, template, dan foto (reply foto)
- * - 100% Mandiri Lokal (aset & renderer persis seperti custom-spotify-wrappedmu.vercel.app tersimpan lokal, anti web down!)
- */
-
 const wrappedSvc = require('../../services/spotify-wrapped');
+const menuRenderer = require('../../services/menu-renderer');
+
+const EXAMPLE_CACHE = new Map();
+const EXAMPLE_SONGS_QUERY = [
+    'Bertaut Nadin Amizah',
+    'Evaluasi Hindia',
+    'Monokrom Tulus',
+    'Dan Sheila On 7',
+    'Lantas Juicy Luicy'
+];
+
+async function getExampleTracks() {
+    if (EXAMPLE_CACHE.has('tracks')) return EXAMPLE_CACHE.get('tracks');
+    const found = await Promise.all(
+        EXAMPLE_SONGS_QUERY.map((q) => wrappedSvc.searchSpotifyTrack(q))
+    );
+    EXAMPLE_CACHE.set('tracks', found);
+    return found;
+}
+
+function buildUsageCaption(tpl, usedPrefix, command) {
+    const id = tpl.id;
+    const isSummary = tpl.type === 'summary';
+    const autoCmd = isSummary
+        ? `${usedPrefix}${command} auto Bertaut Nadin, Evaluasi Hindia, Monokrom Tulus, Dan SO7, Lantas Juicy Luicy | ${id} | 48.250 | Indie Pop`
+        : `${usedPrefix}${command} auto Bertaut Nadin, Evaluasi Hindia, Monokrom Tulus, Dan SO7, Lantas Juicy Luicy | ${id}`;
+    const manualCmd = isSummary
+        ? `${usedPrefix}${command} manual Nadin Amizah, Hindia, Tulus, Sheila On 7, Juicy Luicy | Bertaut, Evaluasi, Monokrom, Dan, Lantas | 48.250 | Indie Pop | ${id}`
+        : `${usedPrefix}${command} manual Nadin Amizah, Hindia, Tulus, Sheila On 7, Juicy Luicy | Bertaut, Evaluasi, Monokrom, Dan, Lantas | 48.250 | Indie Pop | ${id}`;
+
+    return (
+        `\`🎵 CONTOH TEMPLATE: ${tpl.name.toUpperCase()}\`\n` +
+        `> ◦ *ID Template :* \`${id}\`\n` +
+        `> ◦ *Deskripsi :* ${tpl.desc}\n\n` +
+        `*1. Cara Pakai Otomatis (Spotify Search):*\n` +
+        `> \`${autoCmd}\`\n\n` +
+        `*2. Cara Pakai Manual (Custom Bebas):*\n` +
+        `> \`${manualCmd}\`\n\n` +
+        `*3. Mode Backup (Jika butuh renderer alternatif):*\n` +
+        `> Tambahkan kata \`backup\` di depan: \`${usedPrefix}${command} backup auto ...\`\n\n` +
+        `${isSummary ? '*💡 Tips:* Reply atau kirim foto kamu dengan caption perintah di atas agar fotomu muncul di bagian atas kartu!' : '*💡 Tips:* Cover album kotak 1:1 otomatis diambil langsung dari Spotify!'}`
+    );
+}
 
 module.exports = {
     name: 'spotify-wrapped',
@@ -14,34 +50,107 @@ module.exports = {
     commands: ['spotifywrapped', 'wrapped', 'swrapped', 'customwrapped'],
 
     async execute(ctx) {
-        const { Dinz, m, text, command, usedPrefix = '.', isCreator, Reply, checkLimit, addLimit } = ctx;
+        const { Dinz, m, text, command, usedPrefix = '.', isCreator, Reply, checkLimit, addLimit, botCtx } = ctx;
 
         if (checkLimit(m.sender, isCreator)) return Reply(global.mess.limit);
 
         const raw = String(text || '').trim();
-        if (!raw || /^(help|list|template|templates)$/i.test(raw)) {
-            const tplList = Object.values(wrappedSvc.TEMPLATES)
-                .map((t, i) => `> ${i + 1}. \`${t.id}\` — ${t.name} (${t.desc})`)
-                .join('\n');
-            return Reply(
+        if (!raw || /^(help|list|template|templates|menu)$/i.test(raw)) {
+            const templates = Object.values(wrappedSvc.TEMPLATES);
+            const rows = templates.map((t) => ({
+                title: t.name,
+                description: `${t.id} • ${t.desc}`,
+                id: `${usedPrefix}${command} example ${t.id}`
+            }));
+
+            const introText =
                 `\`🎵 CUSTOM SPOTIFY WRAPPED MAKER\`\n\n` +
-                `*1. Mode Otomatis (Cari via YouTube Music):*\n` +
-                `> \`${usedPrefix}${command} auto lagu1, lagu2, lagu3, lagu4, lagu5 | template | menit | genre\`\n` +
-                `> Contoh:\n` +
-                `> \`${usedPrefix}${command} auto Bertaut Nadin, Evaluasi Hindia, Monokrom Tulus, Dan SO7, Lantas Juicy Luicy | top-songs3 | 52.410 | Indie Pop\`\n\n` +
-                `*2. Mode Manual (Custom Bebas):*\n` +
-                `> \`${usedPrefix}${command} manual artis1,artis2,artis3,artis4,artis5 | lagu1,lagu2,lagu3,lagu4,lagu5 | menit | genre | template\`\n` +
-                `> Contoh:\n` +
-                `> \`${usedPrefix}${command} manual Nadin,Hindia,Tulus,Feast,Juicy Luicy | Bertaut,Evaluasi,Monokrom,Nina,Lantas | 48.200 | Pop Indo | summary\`\n\n` +
-                `*💡 Tips:* Reply/kirim foto untuk mengganti foto profil utama pada template Summary!\n\n` +
-                `*🎨 Daftar Template Tersedia:*\n${tplList}`
-            );
+                `Buat kartu *Spotify Wrapped* persis seperti versi web dengan data & cover album HD langsung dari *Spotify Search*!\n\n` +
+                `*✨ Fitur:*\n` +
+                `> ◦ 7 Template Wrapped 2025 & 2026 lengkap\n` +
+                `> ◦ Mode *Auto* (cari lagu, artis, & cover 1:1 di Spotify)\n` +
+                `> ◦ Mode *Manual* (custom bebas + reply foto profil)\n` +
+                `> ◦ 100% Lokal + Backup Renderer mandiri\n\n` +
+                `👇 *Klik tombol di bawah untuk melihat contoh gambar & cara pakai tiap template!*`;
+
+            const buttons = [
+                {
+                    name: 'single_select',
+                    buttonParamsJson: JSON.stringify({
+                        title: '🎨 Pilih Contoh Template',
+                        sections: [{ title: 'Daftar Template Wrapped (7)', rows }]
+                    })
+                },
+                {
+                    name: 'quick_reply',
+                    buttonParamsJson: JSON.stringify({
+                        display_text: '🎵 Contoh Summary 2026',
+                        id: `${usedPrefix}${command} example summary`
+                    })
+                },
+                {
+                    name: 'quick_reply',
+                    buttonParamsJson: JSON.stringify({
+                        display_text: '💿 Contoh Top Songs 2026',
+                        id: `${usedPrefix}${command} example top-songs3`
+                    })
+                }
+            ];
+
+            if (typeof menuRenderer.sendInteractiveCard === 'function') {
+                try {
+                    const identity = botCtx?.getBotIdentity ? botCtx.getBotIdentity(Dinz) : {};
+                    const ok = await menuRenderer.sendInteractiveCard({
+                        Dinz,
+                        m,
+                        text: introText,
+                        footer: `© ${identity.botname || global.botname || 'HuTao - MD'} • Spotify Wrapped`,
+                        buttons
+                    });
+                    if (ok !== false) return true;
+                } catch (_) {}
+            }
+
+            const tplList = templates.map((t, i) => `> ${i + 1}. \`${t.id}\` — ${t.name} (\`${usedPrefix}${command} example ${t.id}\`)`).join('\n');
+            return Reply(`${introText}\n\n*🎨 Daftar Template:*\n${tplList}`);
+        }
+
+        if (/^(example|contoh|preview)\b/i.test(raw)) {
+            const targetArg = raw.replace(/^(example|contoh|preview)\s*/i, '').trim();
+            const tplId = wrappedSvc.resolveTemplateId(targetArg || 'summary');
+            const tpl = wrappedSvc.TEMPLATES[tplId];
+
+            await Dinz.sendMessage(m.chat, { react: { text: '🎨', key: m.key } }).catch(() => {});
+            try {
+                let previewBuf = EXAMPLE_CACHE.get(`img:${tplId}`);
+                if (!previewBuf) {
+                    const tracks = await getExampleTracks();
+                    previewBuf = await wrappedSvc.renderWrappedBuffer({
+                        template: tplId,
+                        artists: tracks.map((t) => t.artist),
+                        songs: tracks.map((t) => ({ title: t.title, artist: t.artist, albumCover: t.albumCover })),
+                        minutes: '48.250',
+                        genre: 'Indie Pop'
+                    });
+                    EXAMPLE_CACHE.set(`img:${tplId}`, previewBuf);
+                }
+
+                await Dinz.sendMessage(m.chat, {
+                    image: previewBuf,
+                    caption: buildUsageCaption(tpl, usedPrefix, command)
+                }, { quoted: m });
+
+                await Dinz.sendMessage(m.chat, { react: { text: '✅', key: m.key } }).catch(() => {});
+            } catch (err) {
+                await Dinz.sendMessage(m.chat, { react: { text: '❌', key: m.key } }).catch(() => {});
+                return Reply(`❌ Gagal memuat contoh template: ${err?.message || err}`);
+            }
+            return true;
         }
 
         await Dinz.sendMessage(m.chat, { react: { text: '🎵', key: m.key } }).catch(() => {});
 
         try {
-            // Cek jika user mengirim atau me-reply gambar untuk foto profil utama
             let userPhotoBuf = null;
             const q = m.quoted ? m.quoted : m;
             const qMime = (q.msg || q).mimetype || '';
@@ -89,11 +198,10 @@ module.exports = {
                     albumCover: null
                 }));
 
-                // Jika template butuh cover album, cari cover cepat via YouTube Music untuk tiap lagu
                 const tplMeta = wrappedSvc.TEMPLATES[templateId];
                 if (tplMeta?.type === 'songs') {
                     const covers = await Promise.all(
-                        songs.map((s) => wrappedSvc.searchYouTubeMusicTrack(`${s.title} ${s.artist}`).catch(() => null))
+                        songs.map((s) => wrappedSvc.searchSpotifyTrack(`${s.title} ${s.artist}`).catch(() => null))
                     );
                     songs = songs.map((s, i) => ({
                         ...s,
@@ -101,7 +209,6 @@ module.exports = {
                     }));
                 }
             } else {
-                // Mode Otomatis: cari lagu/artis di YouTube Music
                 const rawQueries = (parts[0] || '').split(',').map((s) => s.trim()).filter(Boolean);
                 if (!rawQueries.length) {
                     return Reply(`❌ Masukkan minimal 1 judul lagu/artis. Contoh: \`${usedPrefix}${command} auto Bertaut Nadin, Evaluasi Hindia | top-songs3\``);
@@ -112,7 +219,7 @@ module.exports = {
 
                 const queries = Array.from({ length: 5 }, (_, i) => rawQueries[i] || rawQueries[i % rawQueries.length]);
                 const found = await Promise.all(
-                    queries.map((qStr) => wrappedSvc.searchYouTubeMusicTrack(qStr))
+                    queries.map((qStr) => wrappedSvc.searchSpotifyTrack(qStr))
                 );
                 songs = found.map((f) => ({
                     title: f.title,
@@ -137,7 +244,7 @@ module.exports = {
                 image: imgBuf,
                 caption:
                     `\`🎵 SPOTIFY WRAPPED (${tplInfo.name.toUpperCase()})\`\n` +
-                    `> ◦ *Mode :* ${mode === 'auto' ? 'Otomatis (YouTube Music)' : 'Manual Custom'}\n` +
+                    `> ◦ *Mode :* ${mode === 'auto' ? 'Otomatis (Spotify Search)' : 'Manual Custom'}${useBackup ? ' [Backup]' : ''}\n` +
                     `> ◦ *Menit :* ${minutes} | *Genre :* ${genre}\n` +
                     `> ◦ *Top 1 :* ${songs[0]?.title} — ${songs[0]?.artist}`
             }, { quoted: m });
