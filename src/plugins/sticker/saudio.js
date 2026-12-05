@@ -20,13 +20,30 @@ module.exports = {
 
         const staticOnly = /\b(static|statis|foto|img|diam|frame)\b/i.test(rawText);
         const fitMode = /\b(full|nocrop|asli|ori|original|fit)\b/i.test(rawText) ? 'full' : 'crop';
+
+        // Parsing custom durasi audio (1-60 detik, default 20 detik): .saudio 15 / .saudio 30s / .saudio durasi 25 / .saudio full 12d
+        let customDuration = null;
+        const durMatch =
+            rawText.match(/(?:durasi|dur|duration|sec|detik)\s*[:=]?\s*(\d{1,2})\b/i) ||
+            rawText.match(/(?:^|\s)(\d{1,2})(?:\s*(?:s|sec|detik|d))?(?=\s|$)/i);
+        if (durMatch && durMatch[1]) {
+            const parsedDur = parseInt(durMatch[1], 10);
+            if (Number.isFinite(parsedDur) && parsedDur >= 1) {
+                customDuration = Math.max(1, Math.min(60, parsedDur));
+            }
+        }
+        const audioDuration = customDuration || 20;
+        const videoDuration = customDuration ? Math.max(1, Math.min(12, customDuration)) : 8;
+
         const identity = botCtx && typeof botCtx.getBotIdentity === 'function' ? botCtx.getBotIdentity(Dinz) : {};
         let packname = identity.packname || global.packname || global.botname || 'HuTao - MD';
         let author = identity.namaOwner || global.namaOwner || global.author || 'DinzID';
 
-        // Opsional custom WM: .saudio pack|author (atau .saudio full pack|author)
+        // Opsional custom WM: .saudio pack|author (atau .saudio full 15s pack|author)
         const wmCandidate = rawText
             .replace(/\b(static|statis|foto|img|diam|frame|full|nocrop|asli|ori|original|fit|crop)\b/gi, '')
+            .replace(/(?:durasi|dur|duration|sec|detik)\s*[:=]?\s*\d{1,2}\b/gi, '')
+            .replace(/(?:^|\s)\d{1,2}(?:s|sec|detik|d)?(?=\s|$)/gi, '')
             .trim();
         if (wmCandidate && wmCandidate.includes('|')) {
             const parts = wmCandidate.split('|');
@@ -39,16 +56,17 @@ module.exports = {
             title: 'STICKER AUDIO (ANDROID & iOS)',
             body:
                 `${toSmallCaps('ubah video ber-audio atau foto + audio menjadi stiker bersuara')}\n\n` +
-                `*${toBoldSans('Pilihan Rasio (Default: Crop 1:1)')}*\n` +
-                `◦ ${toMono(`${pfx}saudio`)} : Langsung crop 1:1 penuh (default)\n` +
+                `*${toBoldSans('Pilihan Rasio & Durasi (Default: Crop 1:1 • 20d)')}*\n` +
+                `◦ ${toMono(`${pfx}saudio`)} : Langsung crop 1:1 penuh (default 20 detik)\n` +
+                `◦ ${toMono(`${pfx}saudio 15`)} / ${toMono(`${pfx}saudio 30s`)} : Custom durasi audio (1–60 detik)\n` +
                 `◦ ${toMono(`${pfx}saudio full`)} / ${toMono(`${pfx}saudio asli`)} : Pakai rasio asli media tanpa terpotong\n` +
-                `◦ ${toMono(`${pfx}saudio foto`)} : Visual diam (tetap bunyi di iOS & Android)\n` +
-                `◦ ${toMono(`${pfx}saudio full pack|author`)} : Rasio asli + custom watermark\n\n` +
+                `◦ ${toMono(`${pfx}saudio foto 25s`)} : Visual diam + durasi 25 detik\n` +
+                `◦ ${toMono(`${pfx}saudio full 15s pack|author`)} : Rasio asli + durasi 15d + custom WM\n\n` +
                 `*${toBoldSans('Cara Pakai')}*\n` +
-                `◦ *1 Langkah:* Reply/kirim video ber-audio dengan ${toMono(`${pfx}saudio`)}\n` +
-                `◦ *2 Media:* Reply audio/VN lalu kirim gambar dengan ${toMono(`${pfx}saudio`)}\n` +
-                `◦ *2 Langkah:* Reply gambar (${toMono(`${pfx}saudio`)}) -> lalu reply audio/VN (${toMono(`${pfx}saudio`)})`,
-            footer: `WM: ${packname} • ${pfx}saudio reset untuk batal`
+                `◦ *1 Langkah:* Reply/kirim video ber-audio dengan ${toMono(`${pfx}saudio [durasi]`)}\n` +
+                `◦ *2 Media:* Reply audio/VN lalu kirim gambar dengan ${toMono(`${pfx}saudio [durasi]`)}\n` +
+                `◦ *2 Langkah:* Reply gambar (${toMono(`${pfx}saudio`)}) -> lalu reply audio/VN (${toMono(`${pfx}saudio 15s`)})`,
+            footer: `WM: ${packname} • Durasi: ${audioDuration}d • ${pfx}saudio reset untuk batal`
         });
 
         const quotedRaw = stickerAudio.getQuotedRawMessage(m);
@@ -77,8 +95,8 @@ module.exports = {
                 const extracted = await stickerAudio.extractFromVideo(videoMedia.buf, {
                     staticOnly,
                     fitMode,
-                    maxDuration: 8,
-                    maxAudioDuration: 20
+                    maxDuration: videoDuration,
+                    maxAudioDuration: audioDuration
                 });
                 if (!visualBuf && extracted.visualBuf) {
                     visualBuf = extracted.visualBuf;
@@ -95,9 +113,11 @@ module.exports = {
             }
         }
 
-        const saved = stickerAudio.getSession(m.sender) || { audioBuf: null, visualBuf: null };
+        const saved = stickerAudio.getSession(m.sender) || { audioBuf: null, visualBuf: null, customDuration: null };
         if (audioBuf) saved.audioBuf = audioBuf;
         if (visualBuf) saved.visualBuf = visualBuf;
+        if (customDuration) saved.customDuration = customDuration;
+        const finalAudioDuration = customDuration || saved.customDuration || 20;
 
         if (saved.audioBuf && saved.visualBuf) {
             if (checkLimit(m.sender, isCreator)) return Reply(global.mess.limit);
@@ -108,7 +128,7 @@ module.exports = {
                     packname,
                     author,
                     fitMode,
-                    maxAudioDuration: 20
+                    maxAudioDuration: finalAudioDuration
                 });
                 addLimit(m.sender, isCreator);
                 await Dinz.sendMessage(m.chat, { react: { text: '✅', key: m.key } }).catch(() => {});

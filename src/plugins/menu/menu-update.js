@@ -13,6 +13,14 @@ module.exports = {
         const { Dinz, m, Reply, menureply, formatWithPrefix } = ctx;
         const menuText = global.menuupdate || (
             '`⌜ Menu Update Baru ⌟`\n' +
+            '> ◦ profilenokos\n' +
+            '> ◦ deponokos\n' +
+            '> ◦ wrapped\n' +
+            '> ◦ spotifywrapped\n' +
+            '> ◦ ass 🅐\n' +
+            '> ◦ antistikersound 🅐\n' +
+            '> ◦ dinzcdn\n' +
+            '> ◦ botstatus 🅞\n' +
             '> ◦ rvo\n' +
             '> ◦ toko\n' +
             '> ◦ todo\n' +

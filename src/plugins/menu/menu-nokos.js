@@ -39,7 +39,8 @@ module.exports = {
                 ))
                 : (global.menunokos || (
                     '`⌜ Menu Nokos OTP ⌟`\n' +
-                    '> ◦ nokos\n> ◦ belinokos\n> ◦ layanannokos\n> ◦ negaranokos\n' +
+                    '> ◦ nokos\n> ◦ profilenokos\n> ◦ deponokos\n> ◦ cekdeponokos\n> ◦ bataldeponokos\n' +
+                    '> ◦ belinokos\n> ◦ layanannokos\n> ◦ negaranokos\n' +
                     '> ◦ ceknokos\n> ◦ batalnokos\n> ◦ riwayatnokos'
                 ));
 

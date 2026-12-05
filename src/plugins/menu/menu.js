@@ -115,7 +115,8 @@ module.exports = {
             } else if (sub === 'nokos' || sub === 'otp') {
                 const block = global.menunokos || global.menuNokos || (
                     '`⌜ Menu Nokos OTP ⌟`\n' +
-                    '> ◦ nokos\n> ◦ belinokos\n> ◦ layanannokos\n> ◦ negaranokos\n' +
+                    '> ◦ nokos\n> ◦ profilenokos\n> ◦ deponokos\n> ◦ cekdeponokos\n> ◦ bataldeponokos\n' +
+                    '> ◦ belinokos\n> ◦ layanannokos\n> ◦ negaranokos\n' +
                     '> ◦ ceknokos\n> ◦ batalnokos\n> ◦ riwayatnokos'
                 );
                 await menureply(block);
@@ -128,6 +129,7 @@ module.exports = {
             } else if (sub === 'update' || sub === 'fiturbaru' || sub === 'changelog' || sub === 'whatsnew') {
                 const block = global.menuupdate || global.menuUpdate || (
                     '`⌜ Menu Update Baru ⌟`\n' +
+                    '> ◦ profilenokos\n> ◦ deponokos\n> ◦ wrapped\n> ◦ spotifywrapped\n> ◦ ass 🅐\n> ◦ antistikersound 🅐\n> ◦ dinzcdn\n> ◦ botstatus 🅞\n' +
                     '> ◦ rvo\n> ◦ toko\n> ◦ todo\n> ◦ nokos\n> ◦ pulsa\n> ◦ autoai\n' +
                     '> ◦ saudio\n> ◦ ewallet\n> ◦ settema\n> ◦ tokenpln\n> ◦ pomodoro\n' +
                     '> ◦ belinokos\n> ◦ mediadown\n> ◦ paketdata\n> ◦ topupgame\n' +

@@ -202,7 +202,7 @@ async function computeAudioWaveform(filePath) {
 }
 
 async function toOpus(input, extHint = 'bin', maxDurationSec = 20) {
-    const capSec = Math.max(1, Math.min(20, Number(maxDurationSec) || 20));
+    const capSec = Math.max(1, Math.min(60, Number(maxDurationSec) || 20));
     const inFile = makeTmpFile('saudio_ain', extHint);
     const outFile = makeTmpFile('saudio_aout', 'ogg');
     try {

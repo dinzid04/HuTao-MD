@@ -125,7 +125,7 @@ module.exports = {
         'ceknokos', 'batalnokos', 'riwayatnokos'
     ],
     commands: [
-        'nokos', 'profilenokos', 'profilnokos', 'saldonokos', 'akunnokos',
+        'nokos', 'profilenokos', 'profilnokos', 'akunnokos',
         'deponokos', 'topupnokos', 'isnokos', 'isiulangnokos',
         'cekdeponokos', 'bataldeponokos',
         'belinokos', 'layanannokos', 'negaranokos',
@@ -138,7 +138,7 @@ module.exports = {
         const st = nokos.getSettings();
 
         // 0. PROFILE NOKOS (TEKS SAJA, TANPA IMAGE)
-        if (['profilenokos', 'profilnokos', 'saldonokos', 'akunnokos'].includes(cmd)) {
+        if (['profilenokos', 'profilnokos', 'akunnokos'].includes(cmd)) {
             const sub = String(args[0] || '').toLowerCase();
             if (sub === 'nama' || sub === 'setnama' || sub === 'username') {
                 const newName = args.slice(1).join(' ').trim();
@@ -188,13 +188,14 @@ module.exports = {
 
         // 0B. DEPOSIT SALDO NOKOS USER (LANGSUNG MASUK KE AKUN NOKOS MELDAPAY -> AUTO KREDIT KE PROFILENOKOS)
         if (['deponokos', 'topupnokos', 'isnokos', 'isiulangnokos'].includes(cmd)) {
-            const amount = dg.parseRupiah(args[0]);
-            if (!Number.isFinite(amount) || amount < 5000) {
+            const rawNom = args.join('').trim();
+            const amount = dg.parseRupiah(rawNom);
+            if (!Number.isFinite(amount) || amount < 1000) {
                 return Reply(
                     `\`💳 ${toBoldSans('DEPOSIT SALDO NOKOS')}\`\n\n` +
                     `> ◦ *Format :* \`${usedPrefix}deponokos <nominal>\`\n` +
-                    `> ◦ *Minimal :* Rp5.000\n` +
-                    `> ◦ *Contoh :* \`${usedPrefix}deponokos 10000\`\n\n` +
+                    `> ◦ *Minimal :* Rp1.000 (atau sesuai ketentuan QRIS)\n` +
+                    `> ◦ *Contoh :* \`${usedPrefix}deponokos 5000\` atau \`${usedPrefix}deponokos 10k\`\n\n` +
                     `_Pembayaran QRIS langsung masuk ke sistem Nokos. Begitu lunas, saldo otomatis masuk ke Profile Nokos kamu!_`
                 );
             }
@@ -228,11 +229,19 @@ module.exports = {
                     `\n> ✅ *AUTO-DETEKSI AKTIF!* Scan QRIS di atas. Begitu pembayaran diterima, saldo otomatis masuk ke \`${usedPrefix}profilenokos\` kamu!\n` +
                     `> 🔎 Cek manual: \`${usedPrefix}cekdeponokos ${rec.id}\` | Batal: \`${usedPrefix}bataldeponokos ${rec.id}\``;
 
+                let sentQr = false;
                 if (d.qris_url) {
-                    const img = await axios.get(d.qris_url, { responseType: 'arraybuffer', timeout: 15000 }).then((r) => Buffer.from(r.data)).catch(() => null);
-                    if (img) await Dinz.sendMessage(m.chat, { image: img, caption: cap }, { quoted: m });
-                    else await Reply(cap);
-                } else {
+                    const img = await axios.get(d.qris_url, {
+                        responseType: 'arraybuffer',
+                        timeout: 15000,
+                        headers: { 'User-Agent': 'Mozilla/5.0' }
+                    }).then((r) => (r.status === 200 && r.data?.byteLength > 200 ? Buffer.from(r.data) : null)).catch(() => null);
+                    if (img) {
+                        await Dinz.sendMessage(m.chat, { image: img, caption: cap }, { quoted: m });
+                        sentQr = true;
+                    }
+                }
+                if (!sentQr) {
                     await Reply(cap);
                 }
 

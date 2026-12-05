@@ -182,13 +182,14 @@ if (autoMenus) {
         'hapusabsen 🅐', 'mulaiabsen 🅐', 'mutemember 🅐', 'setwelcome 🅐',
         'listbadword 🅐', 'publicthisgc 🅐', 'resetlinkgc 🅐', 'addcmdsticker 🅐', 'delcmdsticker 🅐', 'listcmdsticker',
         'levelupnotif 🅐', 'setrulesgrup 🅐',
-        'sistemsewa 🅞', 'unmutemember 🅐', 'settheme 🅐', 'cekonoff 🅐', 'jagagrup 🅐'
+        'sistemsewa 🅞', 'unmutemember 🅐', 'settheme 🅐', 'cekonoff 🅐', 'jagagrup 🅐',
+        'ass 🅐', 'antistikersound 🅐'
     ]);
 
     global.menujagagrup = buildMenuBlock('Menu Jaga Grup', [
         'jagagrup 🅐', 'panelgrup 🅐', 'cekonoff 🅐', 'on 🅐', 'off 🅐',
         'antilink 🅐', 'antilink2 🅐', 'antilinkwa 🅐', 'antilinkall 🅐',
-        'antispam 🅐', 'antivirtex 🅐', 'antisticker 🅐', 'antidocument 🅐',
+        'antispam 🅐', 'antivirtex 🅐', 'antisticker 🅐', 'antistikersound 🅐', 'antidocument 🅐',
         'antihidetag 🅐', 'antibadword 🅐', 'antiswgc 🅐', 'antiswgckick 🅐',
         'antitagsw 🅐', 'antitagswkick 🅐', 'antijudol 🅐', 'antiphising 🅐',
         'welcome 🅐', 'left 🅐', 'levelupgrup 🅐', 'mutegrup 🅐',
@@ -225,11 +226,11 @@ if (autoMenus) {
         'iqcpink', 'tobotak', 'tohitam', 'topixel', 'codesnap', 'darkness', 'fakecall',
         'fakedana', 'iqcmerah', 'kalender', 'kwitansi', 'pakustad', 'removebg', 'bananagen',
         'fakestory', 'faketweet', 'musiccard', 'tofigure 🅟', 'buatquotes', 'iqcwindows',
-        'fakespotify', 'boardingpass', 'commentquote', 'fakebankjago', 'fakefbkomen', 'fakesertifikat'
+        'fakespotify', 'wrapped', 'spotifywrapped', 'boardingpass', 'commentquote', 'fakebankjago', 'fakefbkomen', 'fakesertifikat'
     ]);
 
     global.menuowner = buildMenuBlock('Menu Owner', [
-        'ban 🅞', 'bcpc 🅞', 'bcgc 🅞', 'ping 🅞', 'self 🅞', 'addbl 🅞', 'delbl 🅞', 'getsc 🅞', 'unban 🅞', 'cekapi 🅞', 'cekmenu', 'listoff 🅞',
+        'ban 🅞', 'bcpc 🅞', 'bcgc 🅞', 'ping 🅞', 'botstatus 🅞', 'infoserver 🅞', 'self 🅞', 'addbl 🅞', 'delbl 🅞', 'getsc 🅞', 'unban 🅞', 'cekapi 🅞', 'cekmenu', 'listoff 🅞',
         'backup 🅞', 'listbl 🅞', 'public 🅞', 'savedb 🅞', 'addprem 🅞', 'autobio 🅞', 'blpilih 🅞',
         'delprem 🅞', 'listban 🅞', 'setmenu 🅞', 'addlimit 🅞', 'addowner 🅞', 'anticall 🅞', 'autoread 🅞',
         'buatgrup 🅞', 'dbstatus 🅞', 'dellimit 🅞', 'listgrub 🅞', 'listprem 🅞', 'outallgc 🅞',
@@ -329,7 +330,7 @@ if (autoMenus) {
     ]);
 
     global.menutools = buildMenuBlock('Menu Tools', [
-        'qu', 'vv', 'vo', 'lid', 'ocr', 'rvo', 'rvo2', 'tod', 'tts', 'font', 'kbbi', 'uguu', 'gempa',
+        'qu', 'vv', 'vo', 'lid', 'ocr', 'rvo', 'rvo2', 'tod', 'tts', 'font', 'kbbi', 'dinzcdn', 'uguu', 'gempa',
         'ipwho', 'ssweb', 'togif', 'toimg', 'tomp3', 'tovn', 'tourl', 'wrml',
         'vov2', 'blur', 'catbox', 'volume', 'inspect', 'listlid', 'pixhost',
         'spoiler', 'vov2ext', 'viewonce', 'tempo 🅟', 'top4top',
@@ -369,7 +370,8 @@ if (autoMenus) {
     ]);
 
     global.menunokos = buildMenuBlock('Menu Nokos OTP', [
-        'nokos', 'belinokos', 'layanannokos', 'negaranokos',
+        'nokos', 'profilenokos', 'deponokos', 'cekdeponokos', 'bataldeponokos',
+        'belinokos', 'layanannokos', 'negaranokos',
         'ceknokos', 'batalnokos', 'riwayatnokos'
     ]);
 
@@ -392,6 +394,9 @@ if (autoMenus) {
     global.menunokosowner = global.menusetupppob;
 
     global.menuupdate = buildMenuBlock('Menu Update Baru', [
+        'profilenokos', 'deponokos', 'cekdeponokos', 'bataldeponokos',
+        'wrapped', 'spotifywrapped', 'ass 🅐', 'antistikersound 🅐',
+        'dinzcdn', 'hd', 'remini', 'botstatus 🅞',
         'toko', 'topupgame', 'pulsa', 'paketdata', 'tokenpln', 'ewallet',
         'nokos', 'belinokos', 'gachanokos', 'statzelapi',
         'autoai', 'mediadown', 'settema', 'saudio', 'rvo',
