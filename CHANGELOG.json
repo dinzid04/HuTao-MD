@@ -1,21 +1,24 @@
 {
-  "version": "1.8.0",
-  "updatedAt": "2026-12-05",
-  "summary": "Nokos Saldo Per-User, Custom Spotify Wrapped Lokal, Auto-AI Gemini Media+Guest, Anti Sticker Sound, CDN DinzID, & Bug Fixes",
+  "version": "1.9.0",
+  "updatedAt": "2026-12-06",
+  "summary": "Multi-Language Plugins (CJS/ESM/TS/TSX/Go/Py/Sh), Nested Dual Menu (.setmenu 9), Fake Quoted (.setquoted), Baileys Native VoIP + @roamhq/wrtc, AI Anti-Injection Guard, & 60FPS Coding Lyric Video",
   "added": [
-    "Nokos Saldo Per-User (.profilenokos teks & .deponokos langsung ke akun Nokos + auto-kredit)",
-    "Custom Spotify Wrapped (.wrapped / .spotifywrapped) mode Auto (YouTube Music) & Manual 100% lokal",
-    "Anti Sticker Sound (.ass / .antistikersound) blacklist & hapus otomatis stiker di grup",
-    "DinzID CDN (cdn.dinzid.my.id) jadi uploader default dengan fallback berantai (Uguu terakhir)"
+    "Multi-Language Plugin Loader di src/plugins/ (mendukung .js CJS, .mjs ESM, .ts/.tsx TypeScript, .go Golang, .py Python, & .sh Bash) + struktur case terpisah di src/cases/index.js",
+    "Style Menu ke-9 (.setmenu 9) — Nested Dual SmallCaps (tombol Owner/Web + Bottom Sheet kategori bertingkat)",
+    "Sistem Fake Quoted & .setquoted (0–5: Normal, Document Thumbnail, Order Card, Location, Verified WA, Product Card + custom gambar)",
+    "60FPS Coding Lyric Video (.lirikcode / .codevid) & Spotify Lyric Card/Video (.lirikcard / .lirikvid) dengan custom MM:SS & durasi hingga 60 detik",
+    "15 Model Button Playground (.testbutton 1–15) termasuk Offer Coupon, Bottom Sheet, Audio Footer, Hydrated Template, Carousel Pro, & Nested Menu",
+    "AI Anti-Prompt-Injection Guard (src/services/ai-guard.js) mencegah penyalahgunaan AI untuk mengetik/eksekusi command sensitif"
   ],
   "fixed": [
-    "Fix pesan 'Menunggu pesan...' di PC & Grup (Cacheable Signal Keys, LID sync, & getMessage)",
-    "Fix error .duel (rpgDuelSessions), .s (ffmpeg -vsync), .ssweb (multi-fallback), & .take (bad decrypt)",
-    "Fix ENOSPC (auto-cleanup disk/tmp/session) & konflik polling Telegram (anti spam log)",
-    "Perapihan format notif update changelog agar ringkas dan mudah dibaca"
+    "Fix Baileys VoIP (@roamhq/wrtc auto-install + timeout cleanup sesi call) dengan MeowCaller sebagai fallback backup",
+    "Fix Style 9 menu (generateWAMessageFromContent) & .ulartangga (Dinz.generateWAMessageFromContent)",
+    "Fix Private Chat 'Menunggu pesan ini' (LID->PN sync, cloned quoted remoteJid, & proto.Message di getMessage)",
+    "Fix .lirikvid desync menggunakan sample-accurate FFmpeg atrim + LRCLIB studio timestamps + pre-lyric intro wait",
+    "Fix .updatesc 403 (non-API Atom + codeload fallback), .cpanel allocation fallback, .settema media attr, & .rch API-only"
   ],
   "changed": [
-    "Upgrade .autoai pakai Gemini Direct Scraper (cookie default + fallback Guest ingat session + baca media)",
-    "Upgrade .hd / .remini / .upscale pakai iLoveIMG default (2x/4x) + fallback Siputzx, Faa, & engine lama"
+    "PlayCall (.playcall / .callgrup) kini memakai Baileys Native VoIP (makeVoipClient, voip.call, voip.callGroup) sebagai default + MeowCaller sebagai fallback",
+    "README.md diperbarui dengan panduan lengkap struktur plugin multi-bahasa (CJS, ESM, TS/TSX, Go, Python, Bash) dan sistem case"
   ]
 }

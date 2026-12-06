@@ -785,6 +785,12 @@ function wrapQueuedSendMessage(sock, sentMessageCache, groupCache = null) {
             }
         }
         const safeContent = sanitizeMessagePayload(content);
+        if (safeContent && typeof safeContent.text === 'string' && safeContent.text.length > 0) {
+            try {
+                const aiGuard = require('../services/ai-guard');
+                safeContent.text = aiGuard.neutralizeDangerousOutgoingText(safeContent.text);
+            } catch (_) {}
+        }
         if (!sock.isJadibot && typeof safeContent?.text === 'string' && safeContent.text.length > 0) {
             try {
                 require('../services/agy-bridge').inspectOutgoingErrorText(sock, targetJid, safeContent.text);
@@ -1518,6 +1524,10 @@ function isWsConnecting(sock) {
     if (typeof global._wsKeepAliveTimer.unref === 'function') global._wsKeepAliveTimer.unref();
 
     await Solving(sock, store);
+    if (typeof sock.generateWAMessageFromContent !== 'function') {
+        const { generateWAMessageFromContent: genWaMsg } = require('@whiskeysockets/baileys');
+        if (typeof genWaMsg === 'function') sock.generateWAMessageFromContent = genWaMsg;
+    }
     global.socket = sock;
     try {
         require('../services/baileys-voip').ensureVoipPackageInstalled().catch(() => {});

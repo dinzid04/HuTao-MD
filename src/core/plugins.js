@@ -1,42 +1,18 @@
 const fs = require('fs');
 const path = require('path');
+const { pathToFileURL } = require('url');
+const { spawn } = require('child_process');
 const chalk = require('chalk');
 
 const PLUGINS_DIR = path.join(__dirname, '..', 'plugins');
+const SUPPORTED_EXTS = ['.js', '.cjs', '.mjs', '.ts', '.tsx', '.go', '.py', '.sh'];
 
 const PLUGIN_PRIORITY = [
-    'menu',
-    'call',
-    'inspector',
-    'richgame',
-    'obfuscator',
-    'store',
-    'downloader',
-    'search',
-    'ai',
-    'maker',
-    'ephoto',
-    'audio',
-    'tools',
-    'fun',
-    'stalk',
-    'islami',
-    'sticker',
-    'primbon',
-    'rpg',
-    'clan',
-    'game',
-    'group',
-    'group-extra',
-    'setup',
-    'cloner',
-    'owner',
-    'broadcast',
-    'cpanel',
-    'jadibot',
-    'am',
-    'extras',
-    'utility'
+    'menu', 'call', 'inspector', 'richgame', 'obfuscator', 'store',
+    'downloader', 'search', 'ai', 'maker', 'ephoto', 'audio', 'tools',
+    'fun', 'stalk', 'islami', 'sticker', 'primbon', 'rpg', 'clan',
+    'game', 'group', 'group-extra', 'setup', 'cloner', 'owner',
+    'broadcast', 'cpanel', 'jadibot', 'am', 'extras', 'utility'
 ];
 
 let loadedPlugins = [];
@@ -46,9 +22,35 @@ let validCommandsSet = new Set();
 let activeWatchers = [];
 let reloadTimer = null;
 
+function isSupportedPluginFile(name) {
+    const lower = String(name || '').toLowerCase();
+    return SUPPORTED_EXTS.some((ext) => lower.endsWith(ext));
+}
+
+function getFileExt(filePath) {
+    return path.extname(filePath).toLowerCase();
+}
+
 function extractCasesFromSource(sourceCode) {
     const matches = [...String(sourceCode || '').matchAll(/case\s+["'`]([^"'`]+)["'`]\s*:/g)];
     return [...new Set(matches.map((m) => m[1].toLowerCase()))];
+}
+
+function extractPluginManifest(sourceCode) {
+    const raw = String(sourceCode || '');
+    const m = raw.match(/(?:\/\/|#)\s*@plugin\s+(\{[^\r\n]+\})/i);
+    if (m) {
+        try {
+            const parsed = JSON.parse(m[1]);
+            if (parsed && typeof parsed === 'object') return parsed;
+        } catch (_) {}
+    }
+    const cmdsMatch = raw.match(/commands\s*[:=]\s*\[([^\]]+)\]/i);
+    if (cmdsMatch) {
+        const items = [...cmdsMatch[1].matchAll(/["'`]([^"'`]+)["'`]/g)].map((x) => x[1].toLowerCase().trim()).filter(Boolean);
+        if (items.length) return { commands: [...new Set(items)] };
+    }
+    return null;
 }
 
 function getCategoryFromFile(filePath) {
@@ -56,7 +58,7 @@ function getCategoryFromFile(filePath) {
     if (rel.includes('/')) {
         return rel.split('/')[0].toLowerCase();
     }
-    return path.basename(filePath, '.js').toLowerCase();
+    return path.basename(filePath, getFileExt(filePath)).toLowerCase();
 }
 
 function walkPluginDir(dir, includeHelpers = false) {
@@ -75,7 +77,7 @@ function walkPluginDir(dir, includeHelpers = false) {
         if (entry.isDirectory()) {
             if (!includeHelpers && entry.name.startsWith('_')) continue;
             results.push(...walkPluginDir(fullPath, includeHelpers));
-        } else if (entry.isFile() && entry.name.endsWith('.js')) {
+        } else if (entry.isFile() && isSupportedPluginFile(entry.name)) {
             if (!includeHelpers && entry.name.startsWith('_')) continue;
             results.push(fullPath);
         }
@@ -100,14 +102,110 @@ function getPluginFiles() {
 }
 
 function clearHelperCache() {
-    const allJs = walkPluginDir(PLUGINS_DIR, true);
-    for (const fp of allJs) {
-        if (path.basename(fp).startsWith('_')) {
+    const allFiles = walkPluginDir(PLUGINS_DIR, true);
+    for (const fp of allFiles) {
+        if (path.basename(fp).startsWith('_') && ['.js', '.cjs'].includes(getFileExt(fp))) {
             try {
                 delete require.cache[require.resolve(fp)];
             } catch (_) {}
         }
     }
+}
+
+function buildDynamicEsmExecutor(filePath) {
+    let cachedMod = null;
+    let cachedMtime = 0;
+    return async (ctx) => {
+        const st = fs.statSync(filePath);
+        if (!cachedMod || cachedMtime !== st.mtimeMs) {
+            const modUrl = `${pathToFileURL(filePath).href}?t=${st.mtimeMs}`;
+            const imported = await import(modUrl);
+            cachedMod = imported?.default || imported;
+            cachedMtime = st.mtimeMs;
+        }
+        if (cachedMod && typeof cachedMod.execute === 'function') {
+            return cachedMod.execute(ctx);
+        }
+        if (typeof cachedMod === 'function') {
+            return cachedMod(ctx);
+        }
+        return false;
+    };
+}
+
+function buildSubprocessExecutor(filePath, ext) {
+    return async (ctx) => {
+        const { Dinz, m, command, args, text, body, usedPrefix, isCreator, isPrem, senderNumber, Reply } = ctx;
+        const payload = JSON.stringify({
+            command,
+            args,
+            text,
+            body,
+            usedPrefix,
+            isCreator: Boolean(isCreator),
+            isPrem: Boolean(isPrem),
+            isGroup: Boolean(m?.isGroup),
+            chat: m?.chat || '',
+            sender: m?.sender || '',
+            senderNumber: senderNumber || '',
+            pushName: m?.pushName || ''
+        });
+
+        let bin = '';
+        let binArgs = [];
+        if (ext === '.go') {
+            bin = 'go';
+            binArgs = ['run', filePath];
+        } else if (ext === '.py') {
+            bin = 'python3';
+            binArgs = [filePath];
+        } else if (ext === '.sh') {
+            bin = 'bash';
+            binArgs = [filePath];
+        } else if (ext === '.ts' || ext === '.tsx') {
+            bin = process.platform === 'win32' ? 'npx.cmd' : 'npx';
+            binArgs = ['--yes', 'tsx', filePath];
+        } else {
+            return false;
+        }
+
+        const out = await new Promise((resolve, reject) => {
+            const child = spawn(bin, binArgs, {
+                cwd: process.cwd(),
+                timeout: 30000,
+                stdio: ['pipe', 'pipe', 'pipe']
+            });
+            let stdout = '';
+            let stderr = '';
+            child.stdout.on('data', (d) => { stdout += d.toString(); });
+            child.stderr.on('data', (d) => { stderr += d.toString(); });
+            child.on('error', reject);
+            child.on('close', (code) => {
+                if (code === 0) resolve(stdout.trim());
+                else reject(new Error(stderr.trim() || `${bin} exit ${code}`));
+            });
+            child.stdin.write(payload);
+            child.stdin.end();
+        });
+
+        if (!out) return true;
+        try {
+            const parsed = JSON.parse(out);
+            if (parsed.react) {
+                await Dinz.sendMessage(m.chat, { react: { text: String(parsed.react), key: m.key } }).catch(() => {});
+            }
+            if (parsed.reply) {
+                await Reply(String(parsed.reply));
+            }
+            if (parsed.imageUrl) {
+                await Dinz.sendMessage(m.chat, { image: { url: parsed.imageUrl }, caption: parsed.caption || '' }, { quoted: m });
+            }
+            return true;
+        } catch (_) {
+            await Reply(out);
+            return true;
+        }
+    };
 }
 
 function loadAllPlugins(silent = false) {
@@ -121,38 +219,99 @@ function loadAllPlugins(silent = false) {
     const loadErrors = [];
 
     for (const filePath of files) {
+        const ext = getFileExt(filePath);
         const relName = path.relative(PLUGINS_DIR, filePath).replace(/\\/g, '/');
         const folderCat = getCategoryFromFile(filePath);
-        const baseName = path.basename(filePath, '.js');
+        const baseName = path.basename(filePath, ext);
+
         try {
-            delete require.cache[require.resolve(filePath)];
-            const plugin = require(filePath);
-            if (!plugin || typeof plugin.execute !== 'function') {
-                console.warn(chalk.yellow(`[Plugins] Melewati ${relName}: tidak mengekspor execute(ctx)`));
-                continue;
-            }
+            let entry = null;
 
-            let detected = [];
-            if (Array.isArray(plugin.commands) && plugin.commands.length > 0) {
-                detected = [...new Set(plugin.commands.map((c) => String(c).toLowerCase()).filter(Boolean))];
-            } else {
+            if (ext === '.js' || ext === '.cjs') {
+                delete require.cache[require.resolve(filePath)];
+                const plugin = require(filePath);
+                if (!plugin || typeof plugin.execute !== 'function') {
+                    console.warn(chalk.yellow(`[Plugins] Melewati ${relName}: tidak mengekspor execute(ctx)`));
+                    continue;
+                }
+                let detected = [];
+                if (Array.isArray(plugin.commands) && plugin.commands.length > 0) {
+                    detected = [...new Set(plugin.commands.map((c) => String(c).toLowerCase()).filter(Boolean))];
+                } else {
+                    const rawSource = fs.readFileSync(filePath, 'utf8');
+                    detected = extractCasesFromSource(rawSource);
+                }
+                entry = {
+                    name: plugin.name || baseName,
+                    category: plugin.category || folderCat,
+                    folder: folderCat,
+                    lang: ext.slice(1),
+                    fileName: relName,
+                    filePath,
+                    commands: detected,
+                    execute: plugin.execute
+                };
+            } else if (ext === '.mjs') {
                 const rawSource = fs.readFileSync(filePath, 'utf8');
-                detected = extractCasesFromSource(rawSource);
+                const manifest = extractPluginManifest(rawSource);
+                const detected = Array.isArray(manifest?.commands) && manifest.commands.length
+                    ? [...new Set(manifest.commands.map((c) => String(c).toLowerCase()).filter(Boolean))]
+                    : extractCasesFromSource(rawSource);
+                if (!detected.length) continue;
+                entry = {
+                    name: manifest?.name || baseName,
+                    category: manifest?.category || folderCat,
+                    folder: folderCat,
+                    lang: 'esm',
+                    fileName: relName,
+                    filePath,
+                    commands: detected,
+                    execute: buildDynamicEsmExecutor(filePath)
+                };
+            } else if (ext === '.ts' || ext === '.tsx') {
+                const rawSource = fs.readFileSync(filePath, 'utf8');
+                const manifest = extractPluginManifest(rawSource);
+                const detected = Array.isArray(manifest?.commands) && manifest.commands.length
+                    ? [...new Set(manifest.commands.map((c) => String(c).toLowerCase()).filter(Boolean))]
+                    : extractCasesFromSource(rawSource);
+                if (!detected.length) continue;
+                const isExportedModule = /export\s+(default|async\s+function\s+execute|const\s+execute)/i.test(rawSource);
+                entry = {
+                    name: manifest?.name || baseName,
+                    category: manifest?.category || folderCat,
+                    folder: folderCat,
+                    lang: ext.slice(1),
+                    fileName: relName,
+                    filePath,
+                    commands: detected,
+                    execute: isExportedModule ? buildDynamicEsmExecutor(filePath) : buildSubprocessExecutor(filePath, ext)
+                };
+            } else if (ext === '.go' || ext === '.py' || ext === '.sh') {
+                const rawSource = fs.readFileSync(filePath, 'utf8');
+                const manifest = extractPluginManifest(rawSource);
+                const detected = Array.isArray(manifest?.commands) && manifest.commands.length
+                    ? [...new Set(manifest.commands.map((c) => String(c).toLowerCase()).filter(Boolean))]
+                    : [];
+                if (!detected.length) {
+                    console.warn(chalk.yellow(`[Plugins] Melewati ${relName}: tambahkan header @plugin dengan daftar commands`));
+                    continue;
+                }
+                entry = {
+                    name: manifest?.name || baseName,
+                    category: manifest?.category || folderCat,
+                    folder: folderCat,
+                    lang: ext.slice(1),
+                    fileName: relName,
+                    filePath,
+                    commands: detected,
+                    execute: buildSubprocessExecutor(filePath, ext)
+                };
             }
 
-            const entry = {
-                name: plugin.name || baseName,
-                category: plugin.category || folderCat,
-                folder: folderCat,
-                fileName: relName,
-                filePath,
-                commands: detected,
-                execute: plugin.execute
-            };
-
+            if (!entry) continue;
             nextPlugins.push(entry);
             categorySet.add(folderCat);
-            for (const cmd of detected) {
+            for (const cmd of entry.commands) {
                 nextCmdSet.add(cmd);
                 if (!nextMap.has(cmd)) nextMap.set(cmd, []);
                 nextMap.get(cmd).push(entry);
@@ -211,7 +370,7 @@ function installWatchers(scanNew = false) {
         if (watchedDirSet.has(dir)) continue;
         try {
             const watcher = fs.watch(dir, (eventType, filename) => {
-                if (!filename || !String(filename).endsWith('.js')) return;
+                if (!filename || !isSupportedPluginFile(filename)) return;
                 const relDir = path.relative(PLUGINS_DIR, dir).replace(/\\/g, '/');
                 const label = relDir ? `${relDir}/${filename}` : String(filename);
                 scheduleReload(label);
@@ -256,6 +415,7 @@ loadAllPlugins(true);
 
 module.exports = {
     PLUGINS_DIR,
+    SUPPORTED_EXTS,
     PLUGIN_PRIORITY,
     getPluginFiles,
     loadAllPlugins,

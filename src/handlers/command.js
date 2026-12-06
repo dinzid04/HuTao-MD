@@ -412,6 +412,12 @@ const handler = async (Dinz, m, chatUpdate, store) => {
 			if (Array.isArray(disabledCmds) && disabledCmds.includes(String(command).toLowerCase())) {
 				return Reply(`⛔ *Fitur Dinonaktifkan*\n> ◦ Command *${command}* sedang dinonaktifkan sementara oleh Owner.`);
 			}
+			if (!isCreator) {
+				const aiGuard = require('../services/ai-guard');
+				if (aiGuard.isAiCommand(command) && aiGuard.isSensitivePromptInjection(text || body)) {
+					return Reply(`🛡️ *Keamanan AI Aktif*\n> ◦ Permintaan ditolak karena terdeteksi mencoba menyalahgunakan AI untuk mengetik/mengeksekusi perintah sensitif bot (owner/premium/panel/admin).`);
+				}
+			}
 		}
 
 		if (isCmd && Dinz.isJadibot && typeof jadibotMgr.checkClonerBroadcastCooldown === 'function') {
@@ -1059,6 +1065,9 @@ const handler = async (Dinz, m, chatUpdate, store) => {
         // Auto-AI: tangani teks maupun media (gambar, audio/VN, video, dokumen)
         if (!isCmd && !m.isBaileys && !m.fromMe && (body || ['imageMessage', 'audioMessage', 'videoMessage', 'documentMessage'].includes(m.type))) {
             try {
+                if (!isCreator && body && require('../services/ai-guard').isSensitivePromptInjection(body)) {
+                    return Reply('🛡️ *Keamanan AI Aktif*\n> ◦ Dilarang menyalahgunakan Auto-AI untuk mengetik/mengeksekusi perintah sensitif bot.');
+                }
                 const autoAiSvc = require('../services/autoai');
                 if (typeof autoAiSvc.handleAutoAiMessage === 'function') {
                     const handledAi = await autoAiSvc.handleAutoAiMessage(Dinz, m, body).catch(() => false);

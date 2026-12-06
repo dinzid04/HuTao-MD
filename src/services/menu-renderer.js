@@ -1232,6 +1232,7 @@ async function sendStyledMenu({
         }
 
         if (styleId === 9) {
+            const { generateWAMessageFromContent, prepareWAMessageMedia } = require('@whiskeysockets/baileys');
             const ownerNumber = String(identity.owner || global.owner || '').replace(/[^0-9]/g, '');
             const ownerSite = String(global.website || global.ownerBlog || 'https://nimedinz.my.id').trim();
             const makeCatSelect = (catLabel, secLabel, rows) => ({

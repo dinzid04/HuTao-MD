@@ -138,3 +138,124 @@ global.wiboostore = {
 };
 ```
 Lalu jalankan `.wblogin` di bot untuk login otomatis dengan akun tersebut.
+
+
+---
+
+## 🧩 Arsitektur Plugin Multi-Bahasa (CJS, ESM, TS/TSX, Go, Python, Bash) & Sistem Case
+
+HuTao-MD mendukung **hot-reload otomatis** untuk plugin di dalam folder `src/plugins/<kategori>/` dalam **berbagai bahasa pemrograman**, sekaligus menyediakan sistem **`case` terpisah** di `src/cases/index.js`.
+
+### 1. Plugin CommonJS (`.js` / `.cjs`) — Default & Tercepat
+Simpan di `src/plugins/tools/contoh.js`:
+```js
+module.exports = {
+    name: 'contoh',
+    category: 'tools',
+    menuCommands: ['contoh'],
+    commands: ['contoh', 'tescjs'],
+    async execute(ctx) {
+        const { Reply, text } = ctx;
+        await Reply(`Halo dari CJS! Input: ${text || '-'}`);
+        return true;
+    }
+};
+```
+
+### 2. Plugin ES Module (`.mjs`)
+Simpan di `src/plugins/tools/contoh-esm.mjs`:
+```js
+// @plugin {"name":"contoh-esm","category":"tools","commands":["tesesm"]}
+export default {
+    name: 'contoh-esm',
+    category: 'tools',
+    commands: ['tesesm'],
+    async execute({ Reply, text }) {
+        await Reply(`Halo dari ESM (.mjs)! Input: ${text || '-'}`);
+        return true;
+    }
+};
+```
+
+### 3. Plugin TypeScript / TSX (`.ts` / `.tsx`)
+Simpan di `src/plugins/tools/contoh-ts.ts`:
+```ts
+// @plugin {"name":"contoh-ts","category":"tools","commands":["tests"]}
+export default {
+    name: 'contoh-ts',
+    category: 'tools',
+    commands: ['tests'],
+    async execute(ctx: any) {
+        await ctx.Reply(`Halo dari TypeScript! Input: ${ctx.text || '-'}`);
+        return true;
+    }
+};
+```
+
+### 4. Plugin Golang (`.go`)
+Bot mengirim konteks JSON via `stdin` dan membaca balasan JSON (`{"reply":"...","react":"✅"}`) atau teks biasa dari `stdout`.
+Simpan di `src/plugins/tools/contoh-go.go`:
+```go
+// @plugin {"name":"contoh-go","category":"tools","commands":["tesgo"]}
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+)
+
+type Ctx struct {
+	Command  string `json:"command"`
+	Text     string `json:"text"`
+	PushName string `json:"pushName"`
+}
+
+func main() {
+	var c Ctx
+	_ = json.NewDecoder(os.Stdin).Decode(&c)
+	out := map[string]string{
+		"react": "🐹",
+		"reply": fmt.Sprintf("Halo %s dari Golang! Argumen: %s", c.PushName, c.Text),
+	}
+	_ = json.NewEncoder(os.Stdout).Encode(out)
+}
+```
+
+### 5. Plugin Python (`.py`)
+Simpan di `src/plugins/tools/contoh-py.py`:
+```python
+# @plugin {"name":"contoh-py","category":"tools","commands":["tespy"]}
+import json, sys
+
+ctx = json.loads(sys.stdin.read() or "{}")
+print(json.dumps({
+    "react": "🐍",
+    "reply": f"Halo {ctx.get('pushName', 'User')} dari Python! Input: {ctx.get('text', '-')}"
+}))
+```
+
+### 6. Plugin Bash / Shell (`.sh`)
+Simpan di `src/plugins/tools/contoh-sh.sh`:
+```bash
+# @plugin {"name":"contoh-sh","category":"tools","commands":["tessh"]}
+echo "Halo dari Bash Shell! Uptime server: $(uptime -p)"
+```
+
+### 7. Struktur `case` Terpisah (`src/cases/index.js`)
+Selain plugin per-file, kamu juga bisa menambah fitur gaya `switch (cmd)` langsung di `src/cases/index.js`:
+```js
+const CASE_COMMANDS = ['testcase', 'caseinfo', 'fiturbaru'];
+
+async function handleCase(ctx) {
+    const { command, text, Reply } = ctx;
+    switch (String(command).toLowerCase()) {
+        case 'fiturbaru':
+            await Reply(`Halo dari case! ${text}`);
+            return true;
+        default:
+            return false;
+    }
+}
+```
+Setiap file plugin baru di `src/plugins/<kategori>/` otomatis terdeteksi tanpa perlu restart manual (hot-reload), sedangkan command `case` baru cukup didaftarkan di `CASE_COMMANDS`.

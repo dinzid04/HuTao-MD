@@ -8,21 +8,29 @@ let cachedModule = null;
 let activeSession = null;
 let installingPromise = null;
 
+function hasWrtcInstalled() {
+    const wrtcDir = path.join(process.cwd(), 'node_modules', '@roamhq', 'wrtc');
+    return fs.existsSync(wrtcDir);
+}
+
 function ensureVoipPackageInstalled() {
     const pkgDir = path.join(process.cwd(), 'node_modules', '@rexxhayanasi', 'elaina-baileys');
-    if (fs.existsSync(pkgDir)) return Promise.resolve(true);
+    const missing = [];
+    if (!fs.existsSync(pkgDir)) missing.push('@rexxhayanasi/elaina-baileys@^1.4.7');
+    if (!hasWrtcInstalled()) missing.push('@roamhq/wrtc@^0.8.0');
+    if (missing.length === 0) return Promise.resolve(true);
     if (installingPromise) return installingPromise;
     installingPromise = new Promise((resolve) => {
         try {
-            console.log('[Baileys-VoIP] Menginstal @rexxhayanasi/elaina-baileys otomatis...');
-            const proc = spawn(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['install', '--no-audit', '--no-fund', '--no-save', '@rexxhayanasi/elaina-baileys@^1.4.7'], {
+            console.log('[Baileys-VoIP] Menginstal paket VoIP otomatis:', missing.join(', '));
+            const proc = spawn(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['install', '--no-audit', '--no-fund', '--no-save', ...missing], {
                 cwd: process.cwd(),
                 stdio: ['ignore', 'pipe', 'pipe']
             });
             proc.on('close', (code) => {
                 installingPromise = null;
                 if (code === 0) {
-                    console.log('[Baileys-VoIP] Instalasi @rexxhayanasi/elaina-baileys selesai!');
+                    console.log('[Baileys-VoIP] Instalasi paket VoIP selesai!');
                     resolve(true);
                 } else {
                     resolve(false);
@@ -69,6 +77,7 @@ async function loadVoipExport() {
 }
 
 async function isAvailable() {
+    if (!hasWrtcInstalled()) return false;
     const mod = await loadVoipExport();
     return Boolean(mod && typeof mod.makeVoipClient === 'function');
 }
@@ -93,6 +102,12 @@ async function ensureVoipClient(sock) {
 function getActiveCall() {
     if (!activeSession || activeSession.ended) return null;
     const elapsedSec = Math.max(0, Math.floor((Date.now() - activeSession.startedAt) / 1000));
+    if (!activeSession.connected && elapsedSec > 45) {
+        activeSession.ended = true;
+        try { activeSession.callObj?.end?.(); } catch (_) {}
+        activeSession = null;
+        return null;
+    }
     return {
         engine: 'baileys-voip',
         callId: activeSession.callId,
