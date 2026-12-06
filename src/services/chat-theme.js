@@ -141,7 +141,8 @@ async function relayChatThemeSetting(sock, jid, chatThemeSetting) {
     });
 
     await sock.relayMessage(jid, msgObj, {
-        AI: false
+        AI: false,
+        additionalAttributes: { type: 'media' }
     });
     return settingPayload;
 }

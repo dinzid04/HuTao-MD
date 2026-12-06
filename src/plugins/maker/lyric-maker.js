@@ -9,8 +9,12 @@ const TMP_DIR = path.join(process.cwd(), 'tmp');
 module.exports = {
     name: 'lyric-maker',
     category: 'maker',
-    menuCommands: ['lirikcard', 'lirikvid'],
-    commands: ['lirikcard', 'lyriccard', 'spotifycard', 'lirikvid', 'lyricvid', 'lirikvideo', 'karaokevid'],
+    menuCommands: ['lirikcard', 'lirikvid', 'lirikcode'],
+    commands: [
+        'lirikcard', 'lyriccard', 'spotifycard',
+        'lirikvid', 'lyricvid', 'lirikvideo', 'karaokevid',
+        'lirikcode', 'codevid', 'codingvid', 'codelirik'
+    ],
 
     async execute(ctx) {
         const { Dinz, m, text, command, usedPrefix = '.', isCreator, Reply, checkLimit, addLimit } = ctx;
@@ -18,22 +22,39 @@ module.exports = {
         if (checkLimit(m.sender, isCreator)) return Reply(global.mess.limit);
 
         const cmd = String(command || '').toLowerCase();
-        const isVideoMode = ['lirikvid', 'lyricvid', 'lirikvideo', 'karaokevid'].includes(cmd);
+        const isCodeMode = ['lirikcode', 'codevid', 'codingvid', 'codelirik'].includes(cmd);
+        const isVideoMode = isCodeMode || ['lirikvid', 'lyricvid', 'lirikvideo', 'karaokevid'].includes(cmd);
         const raw = String(text || '').trim();
 
         if (!raw) {
+            if (isCodeMode) {
+                return Reply(
+                    `\`💻 CODING LYRIC VIDEO 60FPS\`\n\n` +
+                    `*1. Mode Otomatis (Studio Audio + Synced Lirik + 60FPS):*\n` +
+                    `> \`${usedPrefix}${cmd} <judul lagu> | [warna/auto] | [mulai MM:SS] | [durasi 5-60]\`\n` +
+                    `> Contoh:\n` +
+                    `> \`${usedPrefix}${cmd} Best Part Daniel Caesar\`\n` +
+                    `> \`${usedPrefix}${cmd} Bertaut Nadin Amizah | auto | 2:43 | 30\`\n` +
+                    `> \`${usedPrefix}${cmd} Monokrom Tulus | navy | 1:10 | 60\`\n\n` +
+                    `*2. Mode Manual (Custom Lirik + Reply Audio/Foto):*\n` +
+                    `> \`${usedPrefix}${cmd} manual <judul> | <artis> | <baris1; baris2; baris3> | [warna/auto] | [durasi 5-60] | [mulai MM:SS]\`\n` +
+                    `> Contoh:\n` +
+                    `> \`${usedPrefix}${cmd} manual Best Part | Daniel Caesar | If life is a movie; then you're the best part | navy | 20 | 0:45\`\n\n` +
+                    `*🎨 Pilihan Warna:* \`auto\`, \`hitam\`, \`gelap\`, \`navy\`, \`biru\`, \`hijau\`, \`merah\`, \`ungu\`, \`pink\`, atau hex \`#1e293b\`.`
+                );
+            }
             if (isVideoMode) {
                 return Reply(
                     `\`🎬 SPOTIFY LYRIC VIDEO ANIMASI\`\n\n` +
-                    `*1. Mode Otomatis (Spotify + Musixmatch + Audio YTM):*\n` +
-                    `> \`${usedPrefix}${cmd} <judul lagu> | [warna/auto] | [detik_mulai] | [durasi]\`\n` +
+                    `*1. Mode Otomatis (Spotify + Musixmatch + Studio Audio):*\n` +
+                    `> \`${usedPrefix}${cmd} <judul lagu> | [warna/auto] | [mulai MM:SS] | [durasi 5-60]\`\n` +
                     `> Contoh:\n` +
                     `> \`${usedPrefix}${cmd} Best Part Daniel Caesar\`\n` +
-                    `> \`${usedPrefix}${cmd} Bertaut Nadin Amizah | auto | 40 | 18\`\n\n` +
+                    `> \`${usedPrefix}${cmd} Bertaut Nadin Amizah | auto | 2:43 | 60\`\n\n` +
                     `*2. Mode Manual (Custom Lirik + Reply Audio/Foto):*\n` +
-                    `> \`${usedPrefix}${cmd} manual <judul> | <artis> | <baris1; baris2; baris3> | [warna/auto] | [durasi]\`\n` +
+                    `> \`${usedPrefix}${cmd} manual <judul> | <artis> | <baris1; baris2; baris3> | [warna/auto] | [durasi 5-60] | [mulai MM:SS]\`\n` +
                     `> Contoh:\n` +
-                    `> \`${usedPrefix}${cmd} manual Best Part | Daniel Caesar | If life is a movie; then you're the best part; you're the coffee that I need | navy | 15\`\n\n` +
+                    `> \`${usedPrefix}${cmd} manual Best Part | Daniel Caesar | If life is a movie; then you're the best part | navy | 20 | 0:45\`\n\n` +
                     `*🎨 Pilihan Warna:* \`auto\` (ikut warna cover), \`gelap\`, \`terang\`, \`hitam\`, \`putih\`, \`biru\`, \`navy\`, \`hijau\`, \`merah\`, \`ungu\`, \`pink\`, atau hex \`#1e293b\`.`
                 );
             }
@@ -52,7 +73,7 @@ module.exports = {
             );
         }
 
-        await Dinz.sendMessage(m.chat, { react: { text: isVideoMode ? '🎬' : '🎵', key: m.key } }).catch(() => {});
+        await Dinz.sendMessage(m.chat, { react: { text: isCodeMode ? '💻' : (isVideoMode ? '🎬' : '🎵'), key: m.key } }).catch(() => {});
 
         const q = m.quoted ? m.quoted : m;
         const qMime = String((q.msg || q).mimetype || '').toLowerCase();
@@ -142,7 +163,11 @@ module.exports = {
                 return true;
             }
 
-            Reply('⏳ Merender video animasi lirik + audio, mohon tunggu sekitar 15–30 detik...');
+            Reply(
+                isCodeMode
+                    ? '⏳ Merender video lirik style coding 60FPS + studio audio, mohon tunggu sebentar...'
+                    : '⏳ Merender video animasi lirik + studio audio, mohon tunggu sebentar...'
+            );
 
             let title = '';
             let artist = '';
@@ -157,32 +182,37 @@ module.exports = {
                 artist = parts[1] || 'Unknown Artist';
                 const rawLines = (parts[2] || '').split(/[;\n]+/).map((s) => s.trim()).filter(Boolean);
                 bgColor = parts[3] || 'auto';
-                durationSec = Math.max(6, Math.min(28, Number(parts[4]) || 16));
+                durationSec = Math.max(5, Math.min(60, Number(parts[4]) || 16));
+                const manualStart = lyricMaker.parseTimeToSeconds(parts[5]);
                 if (!rawLines.length) return Reply(`❌ Masukkan minimal 1 baris lirik dipisah titik koma (;). Ketik \`${usedPrefix}${cmd}\` untuk contoh.`);
 
                 const step = durationSec / rawLines.length;
                 syncedLines = rawLines.map((ln, idx) => ({ time: idx * step, text: ln }));
 
+                let targetDurationSec = null;
                 if (!coverBuffer) {
                     const hit = await wrappedSvc.searchSpotifyTrack(`${title} ${artist}`).catch(() => null);
                     if (hit?.albumCover) coverBuffer = await lyricMaker.fetchBuffer(hit.albumCover).catch(() => null);
+                    if (hit?.durationMs) targetDurationSec = Math.round(hit.durationMs / 1000);
                 }
                 if (!attachedAudioPath) {
-                    downloadedAudio = await lyricMaker.downloadAudioForLyricVideo(`${title} ${artist}`);
-                    audioStartSec = 25;
+                    downloadedAudio = await lyricMaker.downloadAudioForLyricVideo(`${title} ${artist}`, { targetDurationSec });
+                    audioStartSec = manualStart !== null ? manualStart : 25;
+                } else {
+                    audioStartSec = manualStart !== null ? manualStart : 0;
                 }
             } else {
                 const query = parts[0];
                 bgColor = parts[1] || 'auto';
-                const startArg = parts[2] !== undefined && parts[2] !== '' ? Number(parts[2]) : null;
-                durationSec = Math.max(6, Math.min(28, Number(parts[3]) || 16));
+                const startArg = lyricMaker.parseTimeToSeconds(parts[2]);
+                durationSec = Math.max(5, Math.min(60, Number(parts[3]) || 16));
 
                 const bundle = await lyricMaker.resolveAutoSongBundle(query, {
-                    startSec: Number.isFinite(startArg) ? startArg : null,
+                    startSec: startArg,
                     durationSec
                 });
                 if (!bundle.syncedSlice.length) {
-                    throw new Error('Lirik lagu tidak ditemukan di Musixmatch. Gunakan mode manual: .lirikvid manual judul | artis | baris1; baris2');
+                    throw new Error(`Lirik lagu tidak ditemukan di Musixmatch. Gunakan mode manual: ${usedPrefix}${cmd} manual judul | artis | baris1; baris2`);
                 }
                 title = bundle.title;
                 artist = bundle.artist;
@@ -192,18 +222,25 @@ module.exports = {
                 durationSec = bundle.durationSec;
 
                 if (!attachedAudioPath) {
-                    downloadedAudio = await lyricMaker.downloadAudioForLyricVideo(`${title} ${artist}`);
+                    downloadedAudio = await lyricMaker.downloadAudioForLyricVideo(`${title} ${artist}`, {
+                        targetDurationSec: bundle.targetDurationSec
+                    });
+                } else if (startArg !== null) {
+                    audioStartSec = startArg;
+                } else {
+                    audioStartSec = 0;
                 }
             }
 
             const finalAudioPath = attachedAudioPath || downloadedAudio?.filePath || null;
-            const mp4Buf = await lyricMaker.renderLyricVideoBuffer({
+            const renderFn = isCodeMode ? lyricMaker.renderCodingLyricVideoBuffer : lyricMaker.renderLyricVideoBuffer;
+            const mp4Buf = await renderFn({
                 title,
                 artist,
                 coverBuffer,
                 syncedLines,
                 audioFilePath: finalAudioPath,
-                audioStartSec: attachedAudioPath ? 0 : audioStartSec,
+                audioStartSec,
                 durationSec,
                 bgColor
             });
@@ -212,9 +249,9 @@ module.exports = {
                 video: mp4Buf,
                 mimetype: 'video/mp4',
                 caption:
-                    `\`🎬 SPOTIFY LYRIC VIDEO\`\n` +
+                    `${isCodeMode ? '`💻 CODING LYRIC VIDEO 60FPS`' : '`🎬 SPOTIFY LYRIC VIDEO`'}\n` +
                     `> ◦ *Lagu :* ${title} — ${artist}\n` +
-                    `> ◦ *Durasi :* ${durationSec}d | *Latar :* ${bgColor}`
+                    `> ◦ *Mulai :* ${lyricMaker.formatSecondsToMMSS(audioStartSec)} | *Durasi :* ${durationSec}d | *Latar :* ${bgColor}`
             }, { quoted: m });
 
             addLimit(m.sender, isCreator);
@@ -222,7 +259,7 @@ module.exports = {
         } catch (err) {
             console.error('[lyric-maker]', err?.message || err);
             await Dinz.sendMessage(m.chat, { react: { text: '❌', key: m.key } }).catch(() => {});
-            return Reply(`❌ Gagal membuat ${isVideoMode ? 'video lirik' : 'kartu lirik'}: ${err?.message || err}`);
+            return Reply(`❌ Gagal membuat ${isCodeMode ? 'video lirik coding' : (isVideoMode ? 'video lirik' : 'kartu lirik')}: ${err?.message || err}`);
         } finally {
             if (attachedAudioPath) {
                 try { fs.unlinkSync(attachedAudioPath); } catch (_) {}

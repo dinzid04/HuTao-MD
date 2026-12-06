@@ -226,7 +226,7 @@ if (autoMenus) {
         'iqcpink', 'tobotak', 'tohitam', 'topixel', 'codesnap', 'darkness', 'fakecall',
         'fakedana', 'iqcmerah', 'kalender', 'kwitansi', 'pakustad', 'removebg', 'bananagen',
         'fakestory', 'faketweet', 'musiccard', 'tofigure 🅟', 'buatquotes', 'iqcwindows',
-        'fakespotify', 'wrapped', 'spotifywrapped', 'lirikcard', 'lirikvid', 'boardingpass', 'commentquote', 'fakebankjago', 'fakefbkomen', 'fakesertifikat'
+        'fakespotify', 'wrapped', 'spotifywrapped', 'lirikcard', 'lirikvid', 'lirikcode', 'boardingpass', 'commentquote', 'fakebankjago', 'fakefbkomen', 'fakesertifikat'
     ]);
 
     global.menuowner = buildMenuBlock('Menu Owner', [
@@ -395,7 +395,7 @@ if (autoMenus) {
 
     global.menuupdate = buildMenuBlock('Menu Update Baru', [
         'profilenokos', 'deponokos', 'cekdeponokos', 'bataldeponokos',
-        'wrapped', 'spotifywrapped', 'lirikcard', 'lirikvid', 'bioskop', 'jadwalbioskop', 'ass 🅐', 'antistikersound 🅐',
+        'wrapped', 'spotifywrapped', 'lirikcard', 'lirikvid', 'lirikcode', 'bioskop', 'jadwalbioskop', 'ass 🅐', 'antistikersound 🅐',
         'dinzcdn', 'hd', 'remini', 'botstatus 🅞', 'testbutton 🅞',
         'toko', 'topupgame', 'pulsa', 'paketdata', 'tokenpln', 'ewallet',
         'nokos', 'belinokos', 'gachanokos', 'statzelapi',

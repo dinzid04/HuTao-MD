@@ -19,6 +19,7 @@ module.exports = {
             '> ◦ spotifywrapped\n' +
             '> ◦ lirikcard\n' +
             '> ◦ lirikvid\n' +
+            '> ◦ lirikcode\n' +
             '> ◦ bioskop\n' +
             '> ◦ jadwalbioskop\n' +
             '> ◦ ass 🅐\n' +

@@ -658,12 +658,14 @@ function wrapQueuedSendMessage(sock, sentMessageCache, groupCache = null) {
         const originalRelayMessage = sock.relayMessage.bind(sock);
         sock.relayMessage = async (jid, message, opts = {}) => {
             let targetJid = jid;
-            if (!opts?.participant && typeof targetJid === 'string' && targetJid.endsWith('@lid')) {
-                const lidDigits = targetJid.split('@')[0].split(':')[0].replace(/[^0-9]/g, '');
-                if (lidDigits && global.lidMap && global.lidMap[lidDigits]) {
-                    targetJid = `${global.lidMap[lidDigits]}@s.whatsapp.net`;
-                }
-            }
+            const getAltDmJid = (j) => {
+                if (typeof j !== 'string' || j.endsWith('@g.us') || j.endsWith('@newsletter')) return '';
+                const digits = j.split('@')[0].split(':')[0].replace(/[^0-9]/g, '');
+                if (!digits) return '';
+                if (j.endsWith('@lid') && global.lidMap?.[digits]) return `${global.lidMap[digits]}@s.whatsapp.net`;
+                if (j.endsWith('@s.whatsapp.net') && global.phoneToLidMap?.[digits]) return `${global.phoneToLidMap[digits]}@lid`;
+                return '';
+            };
             const msgId = opts?.messageId || (typeof generateMessageID === 'function' ? generateMessageID() : undefined);
             recordSentBotMessage(msgId, message, sentMessageCache);
 
@@ -700,6 +702,18 @@ function wrapQueuedSendMessage(sock, sentMessageCache, groupCache = null) {
                     if (isGroup && groupCache) {
                         try { groupCache.del(targetJid); } catch (_) {}
                     }
+                    const altJid = !isGroup && !opts?.participant ? getAltDmJid(targetJid) : '';
+                    if (altJid && altJid !== targetJid) {
+                        try {
+                            const altRes = await withSocketTimeout(
+                                originalRelayMessage(altJid, message, finalOpts),
+                                24000,
+                                'relayMessage-alt'
+                            );
+                            lastSendTime.set(altJid, Date.now());
+                            return altRes;
+                        } catch (_) {}
+                    }
                     const msgStr = String(err?.message || err || '');
                     if (/rate-overlimit|timed out|timeout|429|Bad MAC|session|not-authorized/i.test(msgStr)) {
                         await delay(900);
@@ -720,23 +734,14 @@ function wrapQueuedSendMessage(sock, sentMessageCache, groupCache = null) {
     sock.sendMessage = async (jid, content, options) => {
         let targetJid = jid;
         let sendOpts = options;
-        if (typeof targetJid === 'string' && targetJid.endsWith('@lid')) {
-            const lidDigits = targetJid.split('@')[0].split(':')[0].replace(/[^0-9]/g, '');
-            if (lidDigits && global.lidMap && global.lidMap[lidDigits]) {
-                const mappedPnJid = `${global.lidMap[lidDigits]}@s.whatsapp.net`;
-                targetJid = mappedPnJid;
-                // Sinkronkan quoted.key.remoteJid agar tidak terjadi LID/PN mismatch yang memicu "Menunggu pesan" di PC
-                if (sendOpts && sendOpts.quoted && sendOpts.quoted.key && sendOpts.quoted.key.remoteJid === jid) {
-                    sendOpts = {
-                        ...sendOpts,
-                        quoted: {
-                            ...sendOpts.quoted,
-                            key: { ...sendOpts.quoted.key, remoteJid: mappedPnJid }
-                        }
-                    };
-                }
-            }
-        }
+        const getAltDmJid = (j) => {
+            if (typeof j !== 'string' || j.endsWith('@g.us') || j.endsWith('@newsletter')) return '';
+            const digits = j.split('@')[0].split(':')[0].replace(/[^0-9]/g, '');
+            if (!digits) return '';
+            if (j.endsWith('@lid') && global.lidMap?.[digits]) return `${global.lidMap[digits]}@s.whatsapp.net`;
+            if (j.endsWith('@s.whatsapp.net') && global.phoneToLidMap?.[digits]) return `${global.phoneToLidMap[digits]}@lid`;
+            return '';
+        };
         const safeContent = sanitizeMessagePayload(content);
         if (!sock.isJadibot && typeof safeContent?.text === 'string' && safeContent.text.length > 0) {
             try {
@@ -766,29 +771,43 @@ function wrapQueuedSendMessage(sock, sentMessageCache, groupCache = null) {
         return enqueueChatTask(targetJid, async () => {
             try {
                 let sent = null;
-                const trySendWithTransientRetry = async (opts) => {
+                const trySendWithTransientRetry = async (destJid, opts) => {
                     try {
-                        return await withSocketTimeout(originalSendMessage(targetJid, safeContent, opts), 30000, 'sendMessage');
+                        return await withSocketTimeout(originalSendMessage(destJid, safeContent, opts), 30000, 'sendMessage');
                     } catch (e) {
                         if (isGroup && groupCache) {
-                            try { groupCache.del(targetJid); } catch (_) {}
+                            try { groupCache.del(destJid); } catch (_) {}
                         }
                         const msgStr = String(e?.message || e || '');
                         if (/rate-overlimit|timed out|timeout|429|Bad MAC|session|PreKey/i.test(msgStr)) {
                             await delay(1200);
-                            return await withSocketTimeout(originalSendMessage(targetJid, safeContent, opts), 25000, 'sendMessage-retry');
+                            return await withSocketTimeout(originalSendMessage(destJid, safeContent, opts), 25000, 'sendMessage-retry');
                         }
                         throw e;
                     }
                 };
                 try {
-                    sent = await trySendWithTransientRetry(sendOpts);
+                    sent = await trySendWithTransientRetry(targetJid, sendOpts);
                 } catch (firstErr) {
                     if (sendOpts && sendOpts.quoted) {
                         const { quoted, ...restOpts } = sendOpts;
-                        sent = await trySendWithTransientRetry(restOpts);
+                        try {
+                            sent = await trySendWithTransientRetry(targetJid, restOpts);
+                        } catch (secondErr) {
+                            const altJid = !isGroup ? getAltDmJid(targetJid) : '';
+                            if (altJid && altJid !== targetJid) {
+                                sent = await trySendWithTransientRetry(altJid, restOpts);
+                            } else {
+                                throw secondErr;
+                            }
+                        }
                     } else {
-                        throw firstErr;
+                        const altJid = !isGroup ? getAltDmJid(targetJid) : '';
+                        if (altJid && altJid !== targetJid) {
+                            sent = await trySendWithTransientRetry(altJid, sendOpts);
+                        } else {
+                            throw firstErr;
+                        }
                     }
                 }
                 if (sent && sent.key && sent.key.id) {

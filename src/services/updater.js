@@ -227,12 +227,44 @@ async function fetchRemoteUpdateInfo() {
     const localChangelog = getLocalChangelog();
     const localVersion = localChangelog?.version || state.currentVersion || getLocalPackageVersion();
 
-    const commitRes = await axios.get(`https://api.github.com/repos/${repo}/commits/${encodeURIComponent(branch)}`, {
-        timeout: 20000,
-        headers: { 'User-Agent': UA, Accept: 'application/vnd.github+json' }
-    });
-    const commitData = commitRes.data;
-    const remoteSha = String(commitData?.sha || '').trim();
+    let remoteSha = '';
+    let commitData = null;
+    let commits = [];
+
+    try {
+        const commitRes = await axios.get(`https://api.github.com/repos/${repo}/commits/${encodeURIComponent(branch)}`, {
+            timeout: 20000,
+            headers: { 'User-Agent': UA, Accept: 'application/vnd.github+json' }
+        });
+        commitData = commitRes.data;
+        remoteSha = String(commitData?.sha || '').trim();
+    } catch (_) {
+        const atomRes = await axios.get(`https://github.com/${repo}/commits/${encodeURIComponent(branch)}.atom`, {
+            timeout: 20000,
+            headers: { 'User-Agent': UA, Accept: 'application/atom+xml,text/xml,*/*' },
+            responseType: 'text'
+        });
+        const xml = String(atomRes.data || '');
+        const entryRegex = /<entry>([\s\S]*?)<\/entry>/gi;
+        let match;
+        while ((match = entryRegex.exec(xml)) !== null && commits.length < 8) {
+            const block = match[1];
+            const idMatch = block.match(/Commit\/([0-9a-f]{7,40})/i);
+            const titleMatch = block.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+            const dateMatch = block.match(/<updated>([\s\S]*?)<\/updated>/i);
+            const sha = idMatch ? idMatch[1] : '';
+            const msg = titleMatch ? titleMatch[1].replace(/<!\[CDATA\[|\]\]>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').trim() : 'Update commit';
+            if (sha) {
+                if (!remoteSha) remoteSha = sha;
+                commits.push({
+                    sha: sha.slice(0, 7),
+                    message: msg.split(/\r?\n/)[0].trim(),
+                    date: dateMatch ? dateMatch[1].trim() : ''
+                });
+            }
+        }
+    }
+
     if (!remoteSha) throw new Error('Gagal membaca commit terbaru dari GitHub.');
 
     let remoteChangelog = null;
@@ -246,8 +278,7 @@ async function fetchRemoteUpdateInfo() {
         }
     } catch (_) {}
 
-    let commits = [];
-    if (state.currentSha && state.currentSha !== remoteSha) {
+    if (commits.length === 0 && state.currentSha && state.currentSha !== remoteSha) {
         try {
             const cmpRes = await axios.get(
                 `https://api.github.com/repos/${repo}/compare/${state.currentSha}...${remoteSha}`,
@@ -476,15 +507,28 @@ async function applyUpdate({ force = false } = {}) {
     const oldPkgDeps = JSON.stringify(readJsonSafe(path.join(ROOT_DIR, 'package.json'), {}).dependencies || {});
 
     try {
-        const tarballUrl = `https://api.github.com/repos/${info.repo}/tarball/${encodeURIComponent(info.branch)}`;
-        const res = await axios({
-            method: 'GET',
-            url: tarballUrl,
-            responseType: 'stream',
-            timeout: 120000,
-            maxRedirects: 8,
-            headers: { 'User-Agent': UA, Accept: 'application/vnd.github+json' }
-        });
+        const tarballUrls = [
+            `https://codeload.github.com/${info.repo}/tar.gz/refs/heads/${encodeURIComponent(info.branch)}`,
+            `https://api.github.com/repos/${info.repo}/tarball/${encodeURIComponent(info.branch)}`
+        ];
+        let res = null;
+        let lastTarErr = null;
+        for (const tarballUrl of tarballUrls) {
+            try {
+                res = await axios({
+                    method: 'GET',
+                    url: tarballUrl,
+                    responseType: 'stream',
+                    timeout: 120000,
+                    maxRedirects: 8,
+                    headers: { 'User-Agent': UA }
+                });
+                break;
+            } catch (e) {
+                lastTarErr = e;
+            }
+        }
+        if (!res) throw lastTarErr || new Error('Gagal mengunduh arsip update dari GitHub.');
 
         await new Promise((resolve, reject) => {
             const writer = fs.createWriteStream(tgzPath);

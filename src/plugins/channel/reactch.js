@@ -49,47 +49,29 @@ module.exports = {
         await Dinz.sendMessage(m.chat, { react: { text: '⏳', key: m.key } }).catch(() => {});
 
         try {
-            let sentVia = 'API rchv2';
             const apiUrl = `https://api-cloud.my.id/tools/rchv2?link=${encodeURIComponent(parsed.cleanUrl)}&emoji=${encodeURIComponent(rawEmojis)}`;
 
-            try {
-                const res = await axios.get(apiUrl, {
-                    timeout: 25000,
-                    headers: { 'User-Agent': 'Mozilla/5.0' },
-                    responseType: 'text',
-                    validateStatus: () => true
-                });
-                const json = safeJsonParse(res.data);
-                if (!json) {
-                    throw new Error(`Respon API bukan JSON valid (HTTP ${res.status})`);
-                }
-                if (!json.status && json.status !== 200 && !json.success) {
-                    throw new Error(json.error || json.message || json.msg || `API menolak request (HTTP ${res.status})`);
-                }
-            } catch (apiErr) {
-                if (typeof Dinz.newsletterMetadata === 'function' && typeof Dinz.newsletterReactMessage === 'function') {
-                    let meta = null;
-                    try {
-                        meta = await Dinz.newsletterMetadata('invite', parsed.inviteCode);
-                    } catch (metaErr) {
-                        throw new Error(`${apiErr.message} | Fallback Baileys gagal: ${metaErr?.message || 'Channel tidak ditemukan'}`);
-                    }
-                    const chJid = meta?.id;
-                    if (!chJid) throw apiErr;
-                    await Dinz.newsletterReactMessage(chJid, parsed.serverId, primaryEmoji);
-                    sentVia = 'Baileys Native';
-                } else {
-                    throw apiErr;
-                }
+            const res = await axios.get(apiUrl, {
+                timeout: 25000,
+                headers: { 'User-Agent': 'Mozilla/5.0' },
+                responseType: 'text',
+                validateStatus: () => true
+            });
+            const json = safeJsonParse(res.data);
+            if (!json) {
+                throw new Error(`Respon API bukan JSON valid (HTTP ${res.status})`);
+            }
+            if (!json.status && json.status !== 200 && !json.success) {
+                throw new Error(json.error || json.message || json.msg || `API menolak request (HTTP ${res.status})`);
             }
 
             addLimit(m.sender, isCreator);
             await Dinz.sendMessage(m.chat, { react: { text: '✅', key: m.key } }).catch(() => {});
             return Reply(
                 `✅ *Reaction berhasil dikirim!*\n\n` +
-                `💬 Reaction : ${sentVia === 'Baileys Native' ? primaryEmoji : rawEmojis}\n` +
+                `💬 Reaction : ${rawEmojis}\n` +
                 `📢 Channel : WhatsApp Channel\n` +
-                `📝 Status : Berhasil mengirim react ke pesan channel (${sentVia})`
+                `📝 Status : Berhasil mengirim react ke pesan channel`
             );
         } catch (error) {
             console.error('RCH Plugin Error:', error?.message || error);

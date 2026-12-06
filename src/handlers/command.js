@@ -248,8 +248,19 @@ function saveSewaNotified(data, Dinz) {
     } catch (e) {}
 }
 
-const getValidCommands = () => pluginLoader.getValidCommands();
-const getValidCommandsSet = () => (pluginLoader.getValidCommandsSet ? pluginLoader.getValidCommandsSet() : new Set(pluginLoader.getValidCommands()));
+const caseHandler = require('../cases');
+const getValidCommands = () => {
+    const base = pluginLoader.getValidCommands();
+    const extra = Array.isArray(caseHandler?.commands) ? caseHandler.commands : [];
+    return extra.length ? [...new Set([...base, ...extra])] : base;
+};
+const getValidCommandsSet = () => {
+    const set = new Set(pluginLoader.getValidCommandsSet ? pluginLoader.getValidCommandsSet() : pluginLoader.getValidCommands());
+    if (Array.isArray(caseHandler?.commands)) {
+        for (const c of caseHandler.commands) set.add(String(c).toLowerCase());
+    }
+    return set;
+};
 const limitSvcCached = require('../services/limit');
 const chessPvpCached = require('../services/chess-pvp');
 const stlyModCached = require('../services/stickerly');
@@ -1118,6 +1129,9 @@ const handler = async (Dinz, m, chatUpdate, store) => {
             let dispatched = false;
             try {
                 dispatched = await pluginLoader.dispatch(command, ctx);
+                if (dispatched === false && typeof caseHandler?.handleCase === 'function') {
+                    dispatched = await caseHandler.handleCase(ctx);
+                }
             } catch (pluginErr) {
                 console.error(`[Plugin Crash .${cmdLower}]`, pluginErr);
                 await Reply(`❌ Terjadi error pada command *.${cmdLower}*: ${pluginErr?.message || pluginErr}`).catch(() => {});

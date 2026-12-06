@@ -370,9 +370,37 @@ async function renderLyricCardBuffer({ title, artist, lyricsText, coverBuffer, b
     return canvas.toBuffer('image/png');
 }
 
+function parseTimeToSeconds(input) {
+    if (input === undefined || input === null || input === '') return null;
+    if (typeof input === 'number') return Number.isFinite(input) ? Math.max(0, input) : null;
+    const raw = String(input).trim();
+    if (!raw || /^auto$/i.test(raw)) return null;
+    if (raw.includes(':')) {
+        const parts = raw.split(':').map((p) => Number(p.trim()));
+        if (parts.some((n) => !Number.isFinite(n) || n < 0)) return null;
+        if (parts.length === 2) return parts[0] * 60 + parts[1];
+        if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+        return null;
+    }
+    const n = Number(raw.replace(/s$/i, ''));
+    return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
+function formatSecondsToMMSS(sec) {
+    const s = Math.max(0, Math.floor(Number(sec) || 0));
+    const m = Math.floor(s / 60);
+    const r = s % 60;
+    return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+}
+
 function easeOutCubic(t) {
     const x = Math.max(0, Math.min(1, t));
     return 1 - Math.pow(1 - x, 3);
+}
+
+function easeOutExpo(t) {
+    const x = Math.max(0, Math.min(1, t));
+    return x >= 1 ? 1 : 1 - Math.pow(2, -10 * x);
 }
 
 function drawProgressiveLine(ctx, text, x, y, fontSize, progress, colorBright, colorDim) {
@@ -401,13 +429,53 @@ function getFfmpegBin() {
     return 'ffmpeg';
 }
 
-async function downloadAudioForLyricVideo(query) {
-    let targetUrl = `ytsearch1:${query} official audio`;
+function scoreYoutubeCandidate(v, targetDurationSec) {
+    let score = 0;
+    const title = String(v?.title || '').toLowerCase();
+    const author = String(v?.author?.name || '').toLowerCase();
+    const desc = String(v?.description || '').toLowerCase();
+    const secs = Number(v?.seconds) || 0;
+
+    if (secs < 40 || secs > 660) return -100;
+    if (author.includes('- topic') || author.endsWith('topic')) score += 60;
+    if (desc.includes('provided to youtube') || desc.includes('auto-generated')) score += 45;
+    if (title.includes('official audio') || title.includes('audio')) score += 20;
+
+    if (/(official\s*(music\s*)?video|\bmv\b|m\/v|live|concert|cover|karaoke|instrumental|slowed|reverb|sped\s*up|nightcore|remix|8d|reaction|teaser|trailer)/i.test(title)) {
+        score -= 45;
+    }
+
+    if (targetDurationSec && targetDurationSec > 20) {
+        const diff = Math.abs(secs - targetDurationSec);
+        if (diff <= 2) score += 55;
+        else if (diff <= 5) score += 35;
+        else if (diff <= 10) score += 12;
+        else if (diff > 25) score -= 30;
+    }
+
+    return score;
+}
+
+async function downloadAudioForLyricVideo(query, { targetDurationSec = null } = {}) {
+    let targetUrl = `ytsearch1:${query} Topic`;
     if (ytSearch) {
         try {
-            const r = await ytSearch(`${query} official audio`);
-            const pick = (r?.videos || []).find((v) => v.seconds > 45 && v.seconds < 600) || r?.videos?.[0];
-            if (pick?.url) targetUrl = pick.url;
+            const [rTopic, rAudio] = await Promise.all([
+                ytSearch(`${query} Topic`).catch(() => null),
+                ytSearch(`${query} official audio`).catch(() => null)
+            ]);
+            const seen = new Set();
+            const pool = [];
+            for (const v of [...(rTopic?.videos || []).slice(0, 6), ...(rAudio?.videos || []).slice(0, 6)]) {
+                if (v?.url && !seen.has(v.url)) {
+                    seen.add(v.url);
+                    pool.push(v);
+                }
+            }
+            if (pool.length) {
+                pool.sort((a, b) => scoreYoutubeCandidate(b, targetDurationSec) - scoreYoutubeCandidate(a, targetDurationSec));
+                targetUrl = pool[0].url;
+            }
         } catch (_) {}
     }
 
@@ -434,6 +502,26 @@ async function downloadAudioForLyricVideo(query) {
     return null;
 }
 
+function buildAudioSeekArgs(audioFilePath, audioStartSec, dur) {
+    const start = Math.max(0, Number(audioStartSec) || 0);
+    const args = [];
+    if (start > 2.5) {
+        const coarse = start - 2.0;
+        args.push('-ss', coarse.toFixed(3), '-i', audioFilePath, '-ss', '2.000');
+    } else {
+        args.push('-i', audioFilePath, '-ss', start.toFixed(3));
+    }
+    args.push(
+        '-t', dur.toFixed(3),
+        '-map', '0:v:0',
+        '-map', '1:a:0',
+        '-af', `afade=t=in:st=0:d=0.35,afade=t=out:st=${Math.max(0.5, dur - 0.7).toFixed(2)}:d=0.65`,
+        '-c:a', 'aac',
+        '-b:a', '128k'
+    );
+    return args;
+}
+
 async function renderLyricVideoBuffer({
     title,
     artist,
@@ -451,8 +539,8 @@ async function renderLyricVideoBuffer({
 
     const W = 720;
     const H = 720;
-    const FPS = 24;
-    const dur = Math.max(5, Math.min(30, Number(durationSec) || 16));
+    const FPS = 30;
+    const dur = Math.max(5, Math.min(60, Number(durationSec) || 16));
     const totalFrames = Math.round(dur * FPS);
 
     const coverImg = coverBuffer ? await canvasMod.loadImage(coverBuffer).catch(() => null) : null;
@@ -535,22 +623,13 @@ async function renderLyricVideoBuffer({
     ];
 
     if (audioFilePath && fs.existsSync(audioFilePath)) {
-        ffArgs.push(
-            '-ss', String(Math.max(0, audioStartSec).toFixed(2)),
-            '-t', String(dur.toFixed(2)),
-            '-i', audioFilePath,
-            '-map', '0:v:0',
-            '-map', '1:a:0',
-            '-af', `afade=t=in:st=0:d=0.4,afade=t=out:st=${Math.max(0.5, dur - 0.8).toFixed(2)}:d=0.7`,
-            '-c:a', 'aac',
-            '-b:a', '128k'
-        );
+        ffArgs.push(...buildAudioSeekArgs(audioFilePath, audioStartSec, dur));
     }
 
     ffArgs.push(
         '-c:v', 'libx264',
-        '-preset', 'veryfast',
-        '-crf', '22',
+        '-preset', 'ultrafast',
+        '-crf', '23',
         '-pix_fmt', 'yuv420p',
         '-movflags', '+faststart',
         '-shortest',
@@ -683,30 +762,49 @@ async function resolveAutoSongBundle(query, { startSec = null, durationSec = 16 
     const coverUrl = spot.albumCover || (mxm?.cover && !/nocover/i.test(mxm.cover) ? mxm.cover : null);
     const coverBuffer = coverUrl ? await fetchBuffer(coverUrl).catch(() => null) : null;
 
-    const dur = Math.max(6, Math.min(28, Number(durationSec) || 16));
-    let rawSynced = Array.isArray(mxm?.synced) ? mxm.synced.filter((x) => x.text && x.text.trim()) : [];
+    const dur = Math.max(5, Math.min(60, Number(durationSec) || 16));
+    const rawSynced = Array.isArray(mxm?.synced) ? mxm.synced.filter((x) => x.text && x.text.trim()) : [];
+    const parsedStart = parseTimeToSeconds(startSec);
+    const hasCustomStart = parsedStart !== null;
     let chosenStart = 0;
     let sliceLines = [];
 
     if (rawSynced.length >= 2) {
-        if (Number.isFinite(Number(startSec)) && startSec !== null && startSec !== '') {
-            chosenStart = Math.max(0, Number(startSec));
+        if (hasCustomStart) {
+            chosenStart = Math.max(0, parsedStart);
         } else {
-            const targetIdx = Math.min(rawSynced.length - 1, Math.max(0, Math.floor(rawSynced.length * 0.25)));
-            chosenStart = Math.max(0, rawSynced[targetIdx].time - 0.3);
+            const targetIdx = Math.min(rawSynced.length - 1, Math.max(0, Math.floor(rawSynced.length * 0.22)));
+            chosenStart = Math.max(0, rawSynced[targetIdx].time);
         }
-        const windowLines = rawSynced.filter((x) => x.time >= chosenStart - 0.2 && x.time <= chosenStart + dur);
-        const picked = windowLines.length >= 2 ? windowLines : rawSynced.slice(0, 6);
-        if (picked.length) {
+
+        const prevIdx = rawSynced.reduce((acc, x, i) => (x.time <= chosenStart ? i : acc), -1);
+        const windowLines = rawSynced.filter((x) => x.time >= chosenStart && x.time <= chosenStart + dur);
+
+        if (prevIdx >= 0 && rawSynced[prevIdx].time < chosenStart && (chosenStart - rawSynced[prevIdx].time) < 5.0) {
+            const carried = rawSynced[prevIdx];
+            if (!windowLines.length || windowLines[0].time > chosenStart + 0.15) {
+                windowLines.unshift({ time: chosenStart, text: carried.text });
+            }
+        }
+
+        const picked = windowLines.length >= 1 ? windowLines : rawSynced.slice(0, 8);
+        if (!hasCustomStart && picked.length) {
             chosenStart = Math.max(0, picked[0].time);
-            sliceLines = picked.map((x) => ({ time: Math.max(0, x.time - chosenStart), text: x.text.trim() }));
         }
+        sliceLines = picked.map((x) => ({
+            time: Math.max(0, Number((x.time - chosenStart).toFixed(3))),
+            text: x.text.trim()
+        }));
     } else if (mxm?.lyrics) {
-        const plainLines = mxm.lyrics.split('\n').map((s) => s.trim()).filter(Boolean).slice(0, 6);
+        const plainLines = mxm.lyrics.split('\n').map((s) => s.trim()).filter(Boolean).slice(0, Math.max(6, Math.round(dur / 3)));
         const step = dur / Math.max(1, plainLines.length);
-        sliceLines = plainLines.map((ln, idx) => ({ time: idx * step, text: ln }));
-        chosenStart = Number.isFinite(Number(startSec)) && startSec !== null && startSec !== '' ? Math.max(0, Number(startSec)) : 30;
+        sliceLines = plainLines.map((ln, idx) => ({ time: Number((idx * step).toFixed(3)), text: ln }));
+        chosenStart = hasCustomStart ? Math.max(0, parsedStart) : 30;
     }
+
+    const spotDurSec = spot?.durationMs ? Math.round(spot.durationMs / 1000) : null;
+    const mxmDurSec = mxm?.trackLength ? Number(mxm.trackLength) : null;
+    const targetDurationSec = spotDurSec || mxmDurSec || null;
 
     return {
         title,
@@ -716,15 +814,390 @@ async function resolveAutoSongBundle(query, { startSec = null, durationSec = 16 
         plainLyrics: mxm?.lyrics || '',
         syncedSlice: sliceLines,
         audioStartSec: chosenStart,
-        durationSec: dur
+        durationSec: dur,
+        targetDurationSec
     };
+}
+
+async function renderCodingLyricVideoBuffer({
+    title,
+    artist,
+    coverBuffer,
+    syncedLines,
+    audioFilePath = null,
+    audioStartSec = 0,
+    durationSec = 16,
+    bgColor = 'auto'
+}) {
+    ensureFont();
+    if (!canvasMod) {
+        throw new Error('Modul canvas belum terpasang di server untuk merender video lirik.');
+    }
+
+    const W = 720;
+    const H = 720;
+    const FPS = 60;
+    const dur = Math.max(5, Math.min(60, Number(durationSec) || 16));
+    const totalFrames = Math.round(dur * FPS);
+    const MONO = '"DejaVu Sans Mono", "Liberation Mono", "Courier New", monospace';
+
+    const coverImg = coverBuffer ? await canvasMod.loadImage(coverBuffer).catch(() => null) : null;
+    const domRgb = await extractDominantRgb(coverImg, coverBuffer);
+    const accentRgb = {
+        r: Math.min(255, Math.round(domRgb.r * 0.7 + 95)),
+        g: Math.min(255, Math.round(domRgb.g * 0.7 + 105)),
+        b: Math.min(255, Math.round(domRgb.b * 0.7 + 125))
+    };
+    const accentHex = rgbToHex(accentRgb.r, accentRgb.g, accentRgb.b);
+
+    let bgBase = { r: 13, g: 17, b: 23 };
+    const choice = String(bgColor || 'auto').toLowerCase().trim();
+    if (choice && choice !== 'auto') {
+        const mapped = NAMED_BG[choice] || choice;
+        const parsed = hexToRgb(mapped);
+        if (parsed) bgBase = mixRgb(parsed, { r: 10, g: 12, b: 18 }, 0.65);
+    } else {
+        bgBase = mixRgb(domRgb, { r: 10, g: 13, b: 20 }, 0.82);
+    }
+    const bgHex = rgbToHex(bgBase.r, bgBase.g, bgBase.b);
+    const winBgHex = rgbToHex(Math.min(255, bgBase.r + 9), Math.min(255, bgBase.g + 11), Math.min(255, bgBase.b + 15));
+
+    const canvas = canvasMod.createCanvas(W, H);
+    const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingEnabled = true;
+
+    const winX = 34;
+    const winY = 34;
+    const winW = W - 68;
+    const winH = H - 68;
+    const gutterW = 54;
+    const codeX = winX + gutterW + 18;
+    const maxCodeW = winW - gutterW - 38;
+    const lineFontSize = 23;
+    const lineStepH = 38;
+
+    const cleanTitle = sanitizeText(title || 'Untitled');
+    const cleanArtist = sanitizeText(artist || 'Unknown Artist');
+    const fileSlug = (cleanTitle.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'lyrics').slice(0, 18);
+
+    const prepared = syncedLines.map((item, idx) => {
+        const clean = sanitizeText(item.text || '').replace(/"/g, "'");
+        const nextT = syncedLines[idx + 1]?.time ?? (item.time + 3.0);
+        const segDur = Math.max(0.65, nextT - item.time);
+        const wrapped = wrapCanvasLines(ctx, clean, maxCodeW - 120, `600 ${lineFontSize}px ${MONO}`).slice(0, 2);
+        return {
+            start: Math.max(0, item.time),
+            end: Math.max(item.time + 0.65, nextT),
+            dur: segDur,
+            wrapped: wrapped.length ? wrapped : ['...']
+        };
+    });
+
+    const bgCanvas = canvasMod.createCanvas(W, H);
+    const bctx = bgCanvas.getContext('2d');
+    const grad = bctx.createLinearGradient(0, 0, W, H);
+    grad.addColorStop(0, bgHex);
+    grad.addColorStop(1, '#080B10');
+    bctx.fillStyle = grad;
+    bctx.fillRect(0, 0, W, H);
+
+    const glow = bctx.createRadialGradient(W * 0.25, H * 0.2, 20, W * 0.25, H * 0.2, W * 0.7);
+    glow.addColorStop(0, `rgba(${accentRgb.r},${accentRgb.g},${accentRgb.b},0.22)`);
+    glow.addColorStop(1, 'rgba(0,0,0,0)');
+    bctx.fillStyle = glow;
+    bctx.fillRect(0, 0, W, H);
+
+    bctx.save();
+    bctx.shadowColor = 'rgba(0,0,0,0.65)';
+    bctx.shadowBlur = 32;
+    bctx.shadowOffsetY = 14;
+    bctx.fillStyle = winBgHex;
+    drawRoundedRectPath(bctx, winX, winY, winW, winH, 18);
+    bctx.fill();
+    bctx.restore();
+
+    bctx.strokeStyle = 'rgba(255,255,255,0.10)';
+    bctx.lineWidth = 1.5;
+    drawRoundedRectPath(bctx, winX, winY, winW, winH, 18);
+    bctx.stroke();
+
+    bctx.save();
+    drawRoundedRectPath(bctx, winX, winY, winW, winH, 18);
+    bctx.clip();
+
+    bctx.fillStyle = 'rgba(255,255,255,0.035)';
+    bctx.fillRect(winX, winY, winW, 54);
+    bctx.fillStyle = 'rgba(255,255,255,0.06)';
+    bctx.fillRect(winX, winY + 54, winW, 1);
+
+    const dots = ['#FF5F56', '#FFBD2E', '#27C93F'];
+    dots.forEach((c, i) => {
+        bctx.fillStyle = c;
+        bctx.beginPath();
+        bctx.arc(winX + 24 + i * 22, winY + 27, 6.5, 0, Math.PI * 2);
+        bctx.fill();
+    });
+
+    bctx.fillStyle = 'rgba(255,255,255,0.07)';
+    drawRoundedRectPath(bctx, winX + 98, winY + 12, 210, 30, 8);
+    bctx.fill();
+    bctx.font = `600 14px ${MONO}`;
+    bctx.fillStyle = '#E6EDF3';
+    bctx.textAlign = 'left';
+    bctx.textBaseline = 'middle';
+    bctx.fillText(`JS  ${fileSlug}.js`, winX + 114, winY + 27);
+
+    if (coverImg) {
+        drawCoverRounded(bctx, coverImg, winX + winW - 50, winY + 11, 32, 6);
+    }
+
+    bctx.fillStyle = 'rgba(0,0,0,0.18)';
+    bctx.fillRect(winX, winY + 55, gutterW, winH - 99);
+    bctx.fillStyle = 'rgba(255,255,255,0.05)';
+    bctx.fillRect(winX + gutterW, winY + 55, 1, winH - 99);
+
+    bctx.font = `500 15px ${MONO}`;
+    bctx.textBaseline = 'top';
+    const headerY = winY + 72;
+    const drawStaticCodeLine = (lineNo, y, segs) => {
+        bctx.fillStyle = 'rgba(139,148,158,0.45)';
+        bctx.textAlign = 'right';
+        bctx.fillText(String(lineNo).padStart(2, '0'), winX + gutterW - 12, y);
+        bctx.textAlign = 'left';
+        let cx = codeX;
+        for (const [txt, col] of segs) {
+            bctx.fillStyle = col;
+            bctx.fillText(txt, cx, y);
+            cx += bctx.measureText(txt).width;
+        }
+    };
+
+    const trimStr = (s, maxLen) => (s.length > maxLen ? `${s.slice(0, maxLen - 3)}...` : s);
+    drawStaticCodeLine(1, headerY, [['const ', '#FF7B72'], ['song ', '#79C0FF'], ['= ', '#E6EDF3'], [`"${trimStr(cleanTitle, 28)}"`, '#A5D6FF'], [';', '#8B949E']]);
+    drawStaticCodeLine(2, headerY + 24, [['const ', '#FF7B72'], ['artist ', '#79C0FF'], ['= ', '#E6EDF3'], [`"${trimStr(cleanArtist, 26)}"`, '#A5D6FF'], [';', '#8B949E']]);
+    drawStaticCodeLine(3, headerY + 48, [['async function ', '#FF7B72'], ['playLyrics', '#D2A8FF'], ['() {', '#E6EDF3']]);
+
+    bctx.fillStyle = 'rgba(255,255,255,0.04)';
+    bctx.fillRect(winX, winY + winH - 44, winW, 44);
+    bctx.fillStyle = 'rgba(255,255,255,0.07)';
+    bctx.fillRect(winX, winY + winH - 44, winW, 1);
+    bctx.restore();
+
+    fs.mkdirSync(TMP_DIR, { recursive: true });
+    const outPath = path.join(TMP_DIR, `lcode_${crypto.randomBytes(5).toString('hex')}.mp4`);
+    const ffmpegBin = getFfmpegBin();
+
+    const ffArgs = [
+        '-y',
+        '-f', 'rawvideo',
+        '-pix_fmt', 'rgba',
+        '-s', `${W}x${H}`,
+        '-r', String(FPS),
+        '-i', 'pipe:0'
+    ];
+
+    if (audioFilePath && fs.existsSync(audioFilePath)) {
+        ffArgs.push(...buildAudioSeekArgs(audioFilePath, audioStartSec, dur));
+    }
+
+    ffArgs.push(
+        '-c:v', 'libx264',
+        '-preset', 'ultrafast',
+        '-crf', '24',
+        '-pix_fmt', 'yuv420p',
+        '-movflags', '+faststart',
+        '-shortest',
+        outPath
+    );
+
+    const ff = spawn(ffmpegBin, ffArgs, { stdio: ['pipe', 'ignore', 'pipe'] });
+    let ffStderr = '';
+    ff.stderr.on('data', (chunk) => { ffStderr += chunk.toString(); });
+
+    const ffDone = new Promise((resolve, reject) => {
+        ff.on('error', reject);
+        ff.on('close', (code) => {
+            if (code === 0) resolve();
+            else reject(new Error(`ffmpeg exit ${code}: ${ffStderr.slice(-220)}`));
+        });
+    });
+
+    const viewportTop = winY + 156;
+    const viewportBottom = winY + winH - 54;
+    const activeFocusY = winY + 340;
+    const blockGap = 112;
+    let smoothScrollIdx = 0;
+
+    try {
+        for (let frame = 0; frame < totalFrames; frame++) {
+            const t = frame / FPS;
+            ctx.drawImage(bgCanvas, 0, 0);
+
+            let activeIdx = 0;
+            for (let i = 0; i < prepared.length; i++) {
+                if (t >= prepared[i].start) activeIdx = i;
+                else break;
+            }
+
+            smoothScrollIdx += (activeIdx - smoothScrollIdx) * 0.14;
+
+            ctx.save();
+            ctx.beginPath();
+            ctx.rect(winX + 1, viewportTop, winW - 2, viewportBottom - viewportTop);
+            ctx.clip();
+
+            const startDraw = Math.max(0, Math.floor(smoothScrollIdx) - 2);
+            const endDraw = Math.min(prepared.length - 1, Math.ceil(smoothScrollIdx) + 3);
+
+            for (let i = startDraw; i <= endDraw; i++) {
+                const item = prepared[i];
+                const relPos = i - smoothScrollIdx;
+                const baseY = activeFocusY + relPos * blockGap;
+                const isActive = i === activeIdx;
+                const isPast = i < activeIdx;
+
+                const dist = Math.abs(relPos);
+                const alpha = isActive ? 1 : (isPast ? Math.max(0.18, 0.42 - dist * 0.12) : Math.max(0.22, 0.48 - dist * 0.12));
+
+                if (isActive) {
+                    const sinceStart = Math.max(0, t - item.start);
+                    const pop = easeOutExpo(Math.min(1, sinceStart / 0.25));
+                    const boxH = item.wrapped.length * lineStepH + 22;
+                    ctx.fillStyle = `rgba(${accentRgb.r},${accentRgb.g},${accentRgb.b},${(0.16 * pop).toFixed(3)})`;
+                    drawRoundedRectPath(ctx, winX + gutterW + 6, baseY - 12, winW - gutterW - 18, boxH, 10);
+                    ctx.fill();
+                    ctx.fillStyle = accentHex;
+                    drawRoundedRectPath(ctx, winX + gutterW + 6, baseY - 12, 4, boxH, 2);
+                    ctx.fill();
+                }
+
+                const sinceStart = Math.max(0, t - item.start);
+                const typeProg = isPast ? 1 : (isActive ? Math.max(0, Math.min(1, sinceStart / Math.max(0.45, item.dur * 0.85))) : 0);
+                const fullJoined = item.wrapped.join('\n');
+                const visibleChars = isActive ? Math.max(1, Math.round(fullJoined.length * typeProg)) : (isPast ? fullJoined.length : fullJoined.length);
+
+                ctx.save();
+                ctx.globalAlpha = alpha;
+                ctx.textBaseline = 'top';
+
+                let consumed = 0;
+                item.wrapped.forEach((ln, lIdx) => {
+                    const rowY = baseY + lIdx * lineStepH;
+                    const lineNo = 4 + i * 2 + lIdx;
+
+                    ctx.font = `500 15px ${MONO}`;
+                    ctx.fillStyle = isActive ? accentHex : 'rgba(139,148,158,0.5)';
+                    ctx.textAlign = 'right';
+                    ctx.fillText(String(lineNo).padStart(2, '0'), winX + gutterW - 12, rowY + 5);
+
+                    ctx.textAlign = 'left';
+                    ctx.font = `${isActive ? '700' : '500'} ${lineFontSize}px ${MONO}`;
+                    let cx = codeX;
+
+                    if (lIdx === 0) {
+                        ctx.fillStyle = '#FF7B72';
+                        const kw = 'await ';
+                        ctx.fillText(kw, cx, rowY);
+                        cx += ctx.measureText(kw).width;
+
+                        ctx.fillStyle = '#D2A8FF';
+                        const fn = 'sing';
+                        ctx.fillText(fn, cx, rowY);
+                        cx += ctx.measureText(fn).width;
+
+                        ctx.fillStyle = '#E6EDF3';
+                        ctx.fillText('("', cx, rowY);
+                        cx += ctx.measureText('("').width;
+                    } else {
+                        ctx.fillStyle = '#8B949E';
+                        const indent = '    "';
+                        ctx.fillText(indent, cx, rowY);
+                        cx += ctx.measureText(indent).width;
+                    }
+
+                    let showText = ln;
+                    let drawCursor = false;
+                    if (isActive) {
+                        const remain = Math.max(0, visibleChars - consumed);
+                        if (remain < ln.length) {
+                            showText = ln.slice(0, remain);
+                            drawCursor = true;
+                        } else if (lIdx === item.wrapped.length - 1) {
+                            drawCursor = true;
+                        }
+                    }
+                    consumed += ln.length + 1;
+
+                    ctx.fillStyle = isActive ? '#FFE680' : (isPast ? '#8B949E' : '#A5D6FF');
+                    ctx.fillText(showText, cx, rowY);
+                    cx += ctx.measureText(showText).width;
+
+                    if (!isActive || (!drawCursor || showText.length === ln.length)) {
+                        ctx.fillStyle = '#E6EDF3';
+                        ctx.fillText(lIdx === item.wrapped.length - 1 ? '");' : '"', cx, rowY);
+                    }
+
+                    if (drawCursor && Math.floor(t * 6) % 2 === 0) {
+                        ctx.fillStyle = accentHex;
+                        ctx.fillRect(cx + 2, rowY + 2, 3, lineFontSize + 2);
+                    }
+                });
+
+                ctx.restore();
+            }
+
+            ctx.restore();
+
+            const statusY = winY + winH - 22;
+            ctx.font = `600 13px ${MONO}`;
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'middle';
+            ctx.fillStyle = accentHex;
+            ctx.fillText('● LIVE 60FPS', winX + 18, statusY);
+
+            ctx.fillStyle = 'rgba(230,237,243,0.72)';
+            const clockStr = `${formatSecondsToMMSS(audioStartSec + t)} / ${formatSecondsToMMSS(audioStartSec + dur)}`;
+            ctx.fillText(`|  ${clockStr}`, winX + 128, statusY);
+
+            for (let b = 0; b < 5; b++) {
+                const bh = 4 + Math.abs(Math.sin(t * (7 + b * 2.1) + b)) * 12;
+                ctx.fillStyle = accentHex;
+                drawRoundedRectPath(ctx, winX + winW - 56 + b * 7, statusY - bh / 2, 4, bh, 2);
+                ctx.fill();
+            }
+
+            const barW = winW - 2;
+            const barY = winY + winH - 45;
+            ctx.fillStyle = 'rgba(255,255,255,0.08)';
+            ctx.fillRect(winX + 1, barY, barW, 3);
+            ctx.fillStyle = accentHex;
+            ctx.fillRect(winX + 1, barY, Math.max(4, barW * (t / dur)), 3);
+
+            const rawRgba = canvas.toBuffer('raw');
+            if (!ff.stdin.write(rawRgba)) {
+                await new Promise((r) => ff.stdin.once('drain', r));
+            }
+        }
+        ff.stdin.end();
+        await ffDone;
+        const outBuf = fs.readFileSync(outPath);
+        try { fs.unlinkSync(outPath); } catch (_) {}
+        return outBuf;
+    } catch (err) {
+        try { ff.kill('SIGKILL'); } catch (_) {}
+        try { fs.unlinkSync(outPath); } catch (_) {}
+        throw err;
+    }
 }
 
 module.exports = {
     NAMED_BG,
+    parseTimeToSeconds,
+    formatSecondsToMMSS,
     fetchBuffer,
     downloadAudioForLyricVideo,
     resolveAutoSongBundle,
     renderLyricCardBuffer,
-    renderLyricVideoBuffer
+    renderLyricVideoBuffer,
+    renderCodingLyricVideoBuffer
 };

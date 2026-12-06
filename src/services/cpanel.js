@@ -336,49 +336,95 @@ const CPANEL = {
             );
             const startupCmd = eggRes.data.attributes.startup || 'npm start';
 
-            const serverRes = await axios.post(
-                `${serverConfig.domain}/api/application/servers`,
-                {
-                    name: serverName,
-                    description: `Active ${durationDays}d [Exp: ${expiredStr}] (${targetNum})`,
-                    user: pteroUser.id,
-                    egg: parseInt(serverConfig.egg),
-                    docker_image: 'ghcr.io/parkervcp/yolks:nodejs_18',
-                    startup: startupCmd,
-                    environment: {
-                        INST: 'npm',
-                        USER_UPLOAD: '0',
-                        AUTO_UPDATE: '0',
-                        CMD_RUN: 'npm start',
-                        JS_FILE: 'index.js'
-                    },
-                    limits: {
-                        memory: specs.ram,
-                        swap: 0,
-                        disk: specs.disk,
-                        io: 500,
-                        cpu: specs.cpu
-                    },
-                    feature_limits: {
-                        databases: 5,
-                        backups: 5,
-                        allocations: 5
-                    },
-                    deploy: {
-                        locations: [parseInt(serverConfig.location) || 1],
-                        dedicated_ip: false,
-                        port_range: []
-                    }
+            const serverPayloadBase = {
+                name: serverName,
+                description: `Active ${durationDays}d [Exp: ${expiredStr}] (${targetNum})`,
+                user: pteroUser.id,
+                egg: parseInt(serverConfig.egg),
+                docker_image: 'ghcr.io/parkervcp/yolks:nodejs_18',
+                startup: startupCmd,
+                environment: {
+                    INST: 'npm',
+                    USER_UPLOAD: '0',
+                    AUTO_UPDATE: '0',
+                    CMD_RUN: 'npm start',
+                    JS_FILE: 'index.js'
                 },
-                {
-                    headers: {
-                        Authorization: `Bearer ${serverConfig.apikey}`,
-                        'Content-Type': 'application/json',
-                        Accept: 'Application/vnd.pterodactyl.v1+json'
-                    },
-                    timeout: 25000
+                limits: {
+                    memory: specs.ram,
+                    swap: 0,
+                    disk: specs.disk,
+                    io: 500,
+                    cpu: specs.cpu
+                },
+                feature_limits: {
+                    databases: 5,
+                    backups: 5,
+                    allocations: 5
                 }
-            );
+            };
+            const pteroHeaders = {
+                Authorization: `Bearer ${serverConfig.apikey}`,
+                'Content-Type': 'application/json',
+                Accept: 'Application/vnd.pterodactyl.v1+json'
+            };
+
+            let serverRes;
+            try {
+                serverRes = await axios.post(
+                    `${serverConfig.domain}/api/application/servers`,
+                    {
+                        ...serverPayloadBase,
+                        deploy: {
+                            locations: [parseInt(serverConfig.location) || 1],
+                            dedicated_ip: false,
+                            port_range: []
+                        }
+                    },
+                    { headers: pteroHeaders, timeout: 25000 }
+                );
+            } catch (deployErr) {
+                const errDetail = JSON.stringify(deployErr.response?.data || deployErr.message || '');
+                if (/No nodes satisfying|automatic deployment/i.test(errDetail)) {
+                    let freeAllocId = null;
+                    try {
+                        const nodesRes = await axios.get(`${serverConfig.domain}/api/application/nodes?per_page=100`, {
+                            headers: pteroHeaders,
+                            timeout: 15000
+                        });
+                        const nodes = Array.isArray(nodesRes.data?.data) ? nodesRes.data.data : [];
+                        for (const node of nodes) {
+                            const nodeId = node?.attributes?.id;
+                            if (!nodeId) continue;
+                            const allocRes = await axios.get(`${serverConfig.domain}/api/application/nodes/${nodeId}/allocations?per_page=200`, {
+                                headers: pteroHeaders,
+                                timeout: 15000
+                            });
+                            const allocs = Array.isArray(allocRes.data?.data) ? allocRes.data.data : [];
+                            const free = allocs.find((a) => a?.attributes && a.attributes.assigned === false);
+                            if (free) {
+                                freeAllocId = free.attributes.id;
+                                break;
+                            }
+                        }
+                    } catch (_) {}
+
+                    if (freeAllocId) {
+                        serverRes = await axios.post(
+                            `${serverConfig.domain}/api/application/servers`,
+                            {
+                                ...serverPayloadBase,
+                                allocation: { default: freeAllocId }
+                            },
+                            { headers: pteroHeaders, timeout: 25000 }
+                        );
+                    } else {
+                        throw new Error('Semua node panel sedang penuh atau tidak ada port/allocation kosong. Tambahkan allocation/RAM di Pterodactyl Admin terlebih dahulu.');
+                    }
+                } else {
+                    throw deployErr;
+                }
+            }
 
             const pteroServer = serverRes.data.attributes;
             const senderNum = cleanNumber(senderJid);

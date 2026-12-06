@@ -1372,7 +1372,7 @@ async function Serialize(Dinz, msg, store) {
     const botNumber = Dinz.decodeJid(Dinz.user.id);
     const botrunning = global.owner + '@s.whatsapp.net';
     if (!msg) return msg
-    const m = { ...msg };
+    const m = { ...msg, key: msg.key ? { ...msg.key } : msg.key };
 
     if (Dinz.user) {
         const bPhone = Dinz.user.id ? Dinz.decodeJid(Dinz.user.id).split(':')[0].replace(/[^0-9]/g, '') : '';
@@ -1445,8 +1445,7 @@ async function Serialize(Dinz, msg, store) {
             if (m.chat && m.chat.endsWith('@lid')) {
                 const resolvedChat = altDm || resolveLidToPhone(m.chat, null);
                 if (resolvedChat && !resolvedChat.endsWith('@lid')) {
-                    m.chat = resolvedChat;
-                    m.key.remoteJid = resolvedChat;
+                    m.pnChat = resolvedChat;
                 }
             }
         }
