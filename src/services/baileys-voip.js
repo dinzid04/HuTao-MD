@@ -1,10 +1,44 @@
 const fs = require('fs');
 const path = require('path');
+const { spawn } = require('child_process');
 
 let voipClient = null;
 let attachedSock = null;
 let cachedModule = null;
 let activeSession = null;
+let installingPromise = null;
+
+function ensureVoipPackageInstalled() {
+    const pkgDir = path.join(process.cwd(), 'node_modules', '@rexxhayanasi', 'elaina-baileys');
+    if (fs.existsSync(pkgDir)) return Promise.resolve(true);
+    if (installingPromise) return installingPromise;
+    installingPromise = new Promise((resolve) => {
+        try {
+            console.log('[Baileys-VoIP] Menginstal @rexxhayanasi/elaina-baileys otomatis...');
+            const proc = spawn(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['install', '--no-audit', '--no-fund', '--no-save', '@rexxhayanasi/elaina-baileys@^1.4.7'], {
+                cwd: process.cwd(),
+                stdio: ['ignore', 'pipe', 'pipe']
+            });
+            proc.on('close', (code) => {
+                installingPromise = null;
+                if (code === 0) {
+                    console.log('[Baileys-VoIP] Instalasi @rexxhayanasi/elaina-baileys selesai!');
+                    resolve(true);
+                } else {
+                    resolve(false);
+                }
+            });
+            proc.on('error', () => {
+                installingPromise = null;
+                resolve(false);
+            });
+        } catch (_) {
+            installingPromise = null;
+            resolve(false);
+        }
+    });
+    return installingPromise;
+}
 
 function getFfmpegBin() {
     if (process.env.FFMPEG_PATH && fs.existsSync(process.env.FFMPEG_PATH)) return process.env.FFMPEG_PATH;
@@ -256,6 +290,7 @@ async function rejectCall(sock, callId, callFrom) {
 }
 
 module.exports = {
+    ensureVoipPackageInstalled,
     isAvailable,
     ensureVoipClient,
     getActiveCall,

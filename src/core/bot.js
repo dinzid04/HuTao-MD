@@ -1519,6 +1519,9 @@ function isWsConnecting(sock) {
 
     await Solving(sock, store);
     global.socket = sock;
+    try {
+        require('../services/baileys-voip').ensureVoipPackageInstalled().catch(() => {});
+    } catch (_) {}
 
     startSchedulers(database);
 
