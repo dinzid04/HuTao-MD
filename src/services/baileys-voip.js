@@ -7,6 +7,7 @@ let attachedSock = null;
 let cachedModule = null;
 let activeSession = null;
 let installingPromise = null;
+let installAttemptedOnce = false;
 
 function hasWrtcInstalled() {
     const wrtcDir = path.join(process.cwd(), 'node_modules', '@roamhq', 'wrtc');
@@ -19,7 +20,9 @@ function ensureVoipPackageInstalled() {
     if (!fs.existsSync(pkgDir)) missing.push('@rexxhayanasi/elaina-baileys@^1.4.7');
     if (!hasWrtcInstalled()) missing.push('@roamhq/wrtc@^0.8.0');
     if (missing.length === 0) return Promise.resolve(true);
+    if (installAttemptedOnce) return Promise.resolve(false);
     if (installingPromise) return installingPromise;
+    installAttemptedOnce = true;
     installingPromise = new Promise((resolve) => {
         try {
             console.log('[Baileys-VoIP] Menginstal paket VoIP otomatis:', missing.join(', '));
@@ -83,13 +86,15 @@ async function isAvailable() {
 }
 
 async function ensureVoipClient(sock) {
+    if (!process.env.CALL_DISABLE_IPV6) process.env.CALL_DISABLE_IPV6 = '1';
     const mod = await loadVoipExport();
     if (!mod || typeof mod.makeVoipClient !== 'function') {
         throw new Error('Modul Baileys VoIP (makeVoipClient) belum tersedia.');
     }
     if (!voipClient) {
         voipClient = await mod.makeVoipClient(sock, {
-            ffmpegPath: getFfmpegBin()
+            ffmpegPath: getFfmpegBin(),
+            debug: process.env.VOIP_DEBUG === '1'
         });
         attachedSock = sock;
     } else if (sock && attachedSock !== sock && typeof voipClient.attach === 'function') {
@@ -166,6 +171,11 @@ async function startCall(sock, opts = {}) {
 
     let callObj = null;
     if (callType === 'group' && groupJid) {
+        if (opts.metadata) {
+            callOpts.metadata = opts.metadata;
+        } else if (typeof sock.safeGroupMetadata === 'function') {
+            callOpts.metadata = await sock.safeGroupMetadata(groupJid).catch(() => undefined);
+        }
         if (Array.isArray(participants) && participants.length > 0) {
             callOpts.participants = participants;
         }
@@ -190,8 +200,12 @@ async function startCall(sock, opts = {}) {
     activeSession = session;
 
     if (typeof callObj?.on === 'function') {
+        callObj.on('ringing', () => {
+            console.log('[Baileys-VoIP] Call ringing:', session.callId);
+        });
         callObj.on('connected', () => {
             session.connected = true;
+            console.log('[Baileys-VoIP] Call connected:', session.callId);
         });
         callObj.on('trackend', () => {
             if (session.currentTrack?.cleanupList?.length) {
@@ -201,7 +215,8 @@ async function startCall(sock, opts = {}) {
                 session.currentTrack = session.queue.shift();
             }
         });
-        callObj.on('ended', () => {
+        callObj.on('ended', (reason) => {
+            console.log('[Baileys-VoIP] Call ended:', session.callId, reason || '');
             session.ended = true;
             if (session.currentTrack?.cleanupList?.length) {
                 cleanupFiles(session.currentTrack.cleanupList);

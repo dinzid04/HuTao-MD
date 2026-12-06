@@ -2,6 +2,8 @@ const OPTIONAL_NATIVE_MODULES = new Set([
     'sharp',
     'canvas',
     '@ffmpeg-installer/ffmpeg',
+    '@rexxhayanasi/elaina-baileys',
+    '@roamhq/wrtc',
     'jimp',
     'link-preview-js',
     'qrcode-terminal'
@@ -21,6 +23,8 @@ function getMissingRequiredModules() {
     const missing = [];
     for (const mod of requiredModules) {
         if (OPTIONAL_NATIVE_MODULES.has(mod)) continue;
+        const modDir = path.join(__dirname, 'node_modules', ...mod.split('/'));
+        if (fs.existsSync(modDir)) continue;
         try {
             require.resolve(mod, { paths: [__dirname] });
         } catch (_) {

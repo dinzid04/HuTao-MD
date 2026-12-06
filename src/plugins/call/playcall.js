@@ -141,9 +141,12 @@ module.exports = {
                 }
 
                 const senderNum = normalizeDigits(getSenderNumber(m));
-                const groupTargets = callType === 'group'
-                    ? await extractGroupTargets(Dinz, m, senderNum, Dinz.user?.id || '', resolveTargetNumber)
+                const explicitMentions = Array.isArray(m.mentionedJid) && m.mentionedJid.length > 0
+                    ? m.mentionedJid
                     : [];
+                const groupMeta = (callType === 'group' && m.isGroup)
+                    ? (m.metadata?.participants?.length ? m.metadata : await (Dinz.safeGroupMetadata ? Dinz.safeGroupMetadata(m.chat) : Dinz.groupMetadata(m.chat)).catch(() => null))
+                    : null;
 
                 const started = await baileysVoip.startCall(Dinz, {
                     mode,
@@ -151,7 +154,8 @@ module.exports = {
                     screenShare: mode === 'video',
                     target: senderNum,
                     groupJid: callType === 'group' && m.isGroup ? m.chat : '',
-                    participants: groupTargets.map((n) => (String(n).includes('@') ? n : `${n}@s.whatsapp.net`)),
+                    metadata: groupMeta,
+                    participants: explicitMentions,
                     audioSource: voipMedia.audioSource,
                     videoSource: voipMedia.videoSource,
                     title: voipMedia.title,
