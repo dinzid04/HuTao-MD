@@ -1233,23 +1233,62 @@ async function sendStyledMenu({
 
         if (styleId === 9) {
             const { generateWAMessageFromContent, prepareWAMessageMedia } = require('@whiskeysockets/baileys');
+            const { getLoadedPlugins } = require('../core/plugins');
+            const { CATEGORY_LABELS } = require('../utils/autoMenu');
             const ownerNumber = String(identity.owner || global.owner || '').replace(/[^0-9]/g, '');
             const ownerSite = String(global.website || global.ownerBlog || 'https://nimedinz.my.id').trim();
-            const makeCatSelect = (catLabel, secLabel, rows) => ({
-                name: 'single_select',
-                buttonParamsJson: JSON.stringify({
-                    title: toSmallCaps(catLabel),
-                    sections: [{
-                        title: toSmallCaps(secLabel),
-                        rows: rows.map((r) => ({
-                            ...(r.header ? { header: toSmallCaps(r.header) } : {}),
-                            title: toSmallCaps(r.title),
-                            description: toSmallCaps(r.desc),
-                            id: prefixCmd(r.cmd, activePrefix)
-                        }))
-                    }]
+
+            const CAT_EMOJI = {
+                owner: '👑', ai: '🤖', maker: '🎨', downloader: '📥', group: '👥',
+                tools: '🛠️', call: '📞', sticker: '🖼️', search: '🔍', game: '🎯',
+                rpg: '🗡️', nokos: '📱', cpanel: '🖥️', store: '🏪', digiflazz: '⚡',
+                channel: '📢', audio: '🎧', fun: '🎲', anime: '🍥', stalk: '🕵️',
+                islami: '🕌', primbon: '🔮', setup: '⚙️', jadibot: '🔗', broadcast: '📣',
+                clan: '⚔️', ephoto: '✨', extras: '🌟', ppob: '🛒', roleplay: '🎭',
+                am: '🎬', vercel: '▲', obfuscator: '🔐', inspector: '🪪', richgame: '🎮'
+            };
+
+            const PRIORITY_CATS = [
+                'owner', 'ai', 'maker', 'downloader', 'sticker', 'tools', 'group',
+                'call', 'search', 'game', 'rpg', 'nokos', 'cpanel', 'store',
+                'digiflazz', 'channel', 'audio', 'fun', 'anime', 'stalk',
+                'islami', 'primbon', 'setup', 'jadibot'
+            ];
+
+            const catCmdMap = new Map();
+            for (const entry of (getLoadedPlugins() || [])) {
+                const cat = String(entry.category || entry.folder || 'tools').toLowerCase();
+                if (cat === 'menu' || cat === 'update') continue;
+                let cmds = [];
+                try {
+                    const mod = require(entry.filePath);
+                    if (Array.isArray(mod?.menuCommands) && mod.menuCommands.length) {
+                        cmds = mod.menuCommands;
+                    } else if (Array.isArray(entry.commands) && entry.commands.length) {
+                        cmds = [entry.commands[0]];
+                    }
+                } catch (_) {
+                    if (Array.isArray(entry.commands) && entry.commands.length) cmds = [entry.commands[0]];
+                }
+                if (!catCmdMap.has(cat)) catCmdMap.set(cat, new Set());
+                const bucket = catCmdMap.get(cat);
+                for (const c of cmds) {
+                    const cleanCmd = String(c || '').replace(/\s*[🅞🅟🅐]\s*/g, '').trim().toLowerCase();
+                    if (cleanCmd) bucket.add(cleanCmd);
+                }
+            }
+
+            const sortedCats = [...catCmdMap.keys()]
+                .filter((c) => catCmdMap.get(c).size > 0)
+                .sort((a, b) => {
+                    const ia = PRIORITY_CATS.indexOf(a);
+                    const ib = PRIORITY_CATS.indexOf(b);
+                    if (ia !== -1 && ib !== -1) return ia - ib;
+                    if (ia !== -1) return -1;
+                    if (ib !== -1) return 1;
+                    return a.localeCompare(b);
                 })
-            });
+                .slice(0, 22);
 
             const nestedButtons = [
                 {
@@ -1267,52 +1306,33 @@ async function sendStyledMenu({
                         url: ownerSite,
                         merchant_url: ownerSite
                     })
-                },
-                makeCatSelect('🆕 Menu Utama & Update', 'Pilihan Utama', [
-                    { header: 'ALL', title: 'All Menu', desc: 'Tampilkan seluruh perintah bot', cmd: 'allmenu' },
-                    { header: 'NEW', title: 'Menu Update Baru', desc: 'Fitur terbaru & update bot', cmd: 'menu-update' },
-                    { header: 'BOT', title: 'Cek Ping Server', desc: 'Latency & status server', cmd: 'ping' },
-                    { header: 'INFO', title: 'Profil & Limit', desc: 'Info profil & RPG user', cmd: 'profile' }
-                ]),
-                makeCatSelect('🤖 Menu AI & Pintar', 'Daftar Fitur AI', [
-                    { header: 'AI', title: 'Chat AI / Gemini', desc: 'Tanya jawab langsung dengan AI', cmd: 'ai' },
-                    { header: 'AI', title: 'Auto AI Chat', desc: 'Aktifkan obrolan otomatis AI', cmd: 'autoai' },
-                    { header: 'AI', title: 'ChatGPT / DeepSeek', desc: 'Asisten pintar serba bisa', cmd: 'chatgpt' },
-                    { header: 'AI', title: 'Buka Semua Menu AI', desc: 'Lihat seluruh perintah kategori AI', cmd: 'menu-ai' }
-                ]),
-                makeCatSelect('🎵 Musik, Lirik & Call', 'Daftar Fitur Musik & VoIP', [
-                    { header: 'SPOTIFY', title: 'Spotify Wrapped', desc: 'Buat kartu Spotify Wrapped HD', cmd: 'wrapped' },
-                    { header: 'LYRIC', title: 'Spotify Lyric Card', desc: 'Kartu lirik estetik otomatis', cmd: 'lirikcard' },
-                    { header: 'VIDEO', title: 'Spotify Lyric Video', desc: 'Video lirik animasi tersinkron', cmd: 'lirikvid' },
-                    { header: '60FPS', title: 'Coding Lyric Video', desc: 'Video lirik style coding 60FPS', cmd: 'lirikcode' },
-                    { header: 'VOIP', title: 'PlayCall Audio/Video', desc: 'Putar lagu/video di telepon WA', cmd: 'playcall' },
-                    { header: 'VOIP', title: 'Menu Call Lengkap', desc: 'Semua fitur panggilan & antrean', cmd: 'menu-call' }
-                ]),
-                makeCatSelect('🎨 Maker, Stiker & Download', 'Daftar Fitur Kreatif', [
-                    { header: 'HD', title: 'HD / Remini Foto', desc: 'Perjelas kualitas foto jadi HD', cmd: 'hd' },
-                    { header: 'STIKER', title: 'Buat Stiker / Brat', desc: 'Ubah media & teks jadi stiker', cmd: 'menu-stiker' },
-                    { header: 'MAKER', title: 'Menu Maker Lengkap', desc: 'Semua generator kartu & gambar', cmd: 'menu-maker' },
-                    { header: 'DL', title: 'Menu Downloader', desc: 'TikTok, IG, YT, Spotify, dll', cmd: 'menu-download' }
-                ]),
-                makeCatSelect('🛠️ Tools, Grup & Info', 'Daftar Fitur Utilitas', [
-                    { header: 'FILM', title: 'Jadwal Bioskop', desc: 'Cek film tayang seluruh Indonesia', cmd: 'bioskop' },
-                    { header: 'TEMA', title: 'Set Tema Chat WA', desc: 'Ubah warna & wallpaper chat', cmd: 'settema' },
-                    { header: 'GRUP', title: 'Menu Jaga Grup', desc: 'Anti-Link, Anti-SWGC, Anti-Spam', cmd: 'menu-jagagrup' },
-                    { header: 'TOOLS', title: 'Menu Tools Lengkap', desc: 'Tourl, RCH, Converter, dll', cmd: 'menu-tools' }
-                ]),
-                makeCatSelect('🛒 Store, Nokos & Cpanel', 'Daftar Fitur Bisnis', [
-                    { header: 'NOKOS', title: 'Toko Nokos OTP', desc: 'Beli nomor OTP otomatis', cmd: 'nokos' },
-                    { header: 'SALDO', title: 'Profil & Depo Nokos', desc: 'Cek saldo & deposit QRIS', cmd: 'profilenokos' },
-                    { header: 'PANEL', title: 'Menu Cpanel Server', desc: 'Kelola Pterodactyl V1–V3', cmd: 'menu-cpanel' },
-                    { header: 'PPOB', title: 'Menu Toko PPOB', desc: 'Topup game, pulsa & kuota', cmd: 'menu-digiflazz' }
-                ]),
-                makeCatSelect('👑 Owner & Pengaturan', 'Kontrol Owner Bot', [
-                    { header: 'MENU', title: 'Ganti Style Menu', desc: 'Ubah tampilan menu (1–9)', cmd: 'setmenu' },
-                    { header: 'QUOTED', title: 'Atur Fake Quoted', desc: 'Ubah style fake quoted & gambar', cmd: 'setquoted' },
-                    { header: 'TEST', title: 'Test Button Models', desc: 'Playground 15 model button WA', cmd: 'testbutton' },
-                    { header: 'OWNER', title: 'Menu Owner Lengkap', desc: 'Semua perintah khusus owner', cmd: 'menu-owner' }
-                ])
+                }
             ];
+
+            for (const cat of sortedCats) {
+                const cmdList = [...catCmdMap.get(cat)].sort((a, b) => a.localeCompare(b));
+                const emoji = CAT_EMOJI[cat] || '📁';
+                const label = CATEGORY_LABELS[cat] || `Menu ${cat.charAt(0).toUpperCase() + cat.slice(1)}`;
+                const sections = [];
+                for (let i = 0; i < cmdList.length; i += 10) {
+                    const chunk = cmdList.slice(i, i + 10);
+                    sections.push({
+                        title: toSmallCaps(`${label} (${i + 1}–${i + chunk.length})`),
+                        rows: chunk.map((cmd) => ({
+                            title: `${activePrefix}${toSmallCaps(cmd)}`,
+                            description: toSmallCaps(`Jalankan perintah ${activePrefix}${cmd}`),
+                            id: prefixCmd(cmd, activePrefix)
+                        }))
+                    });
+                }
+                nestedButtons.push({
+                    name: 'single_select',
+                    buttonParamsJson: JSON.stringify({
+                        title: `${emoji} ${toSmallCaps(label)} (${cmdList.length})`,
+                        sections
+                    })
+                });
+            }
 
             let headerMedia = null;
             try {
@@ -1320,6 +1340,9 @@ async function sendStyledMenu({
                     ? await withMenuTimeout(prepareWAMessageMedia({ image: imageBuffer }, { upload: Dinz.waUploadToServer }), 18000, 'prepareNestedMedia')
                     : await withMenuTimeout(prepareWAMessageMedia({ image: { url: imageUrl } }, { upload: Dinz.waUploadToServer }), 18000, 'prepareNestedMediaUrl');
             } catch (_) {}
+
+            const dividerIndices = [];
+            for (let d = 1; d < nestedButtons.length; d++) dividerIndices.push(d);
 
             const nestedMsg = generateWAMessageFromContent(
                 m.chat,
@@ -1338,7 +1361,7 @@ async function sendStyledMenu({
                                     messageParamsJson: JSON.stringify({
                                         bottom_sheet: {
                                             in_thread_buttons_limit: 3,
-                                            divider_indices: [1, 2, 3, 4, 5, 6, 7, 8],
+                                            divider_indices: dividerIndices,
                                             list_title: `📂 ${toSmallCaps('Pilih Kategori Menu')}`,
                                             button_title: `📂 ${toSmallCaps('Buka Kategori Menu')}`
                                         }
