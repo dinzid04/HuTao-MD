@@ -72,6 +72,13 @@ const MENU_STYLES = [
         name: 'Elsyaa Button Style',
         source: 'Elsyaa',
         desc: 'Teks & tata letak default HuTao dengan tampilan gambar & style tombol ala Elsyaa.'
+    },
+    {
+        id: 9,
+        key: 'nested-dual',
+        name: 'Nested Dual SmallCaps',
+        source: 'Clean',
+        desc: 'Dual tombol Owner/Web + Bottom Sheet kategori bertingkat (klik kategori langsung buka list command) dengan teks SmallCaps.'
     }
 ];
 
@@ -144,7 +151,8 @@ function resolveStyleInput(input) {
         ourin: 5, ourin1: 5, 'ourin-v1': 5, 'dual-select': 5, dual: 5,
         ourin2: 6, 'ourin-v2': 6, 'offer-card': 6, offer: 6,
         ourin3: 7, 'ourin-loc': 7, 'loc-card': 7, loc: 7, location: 7,
-        elsyaa: 8, elysia: 8, elysiaa: 8, 'elsyaa-v2': 8
+        elsyaa: 8, elysia: 8, elysiaa: 8, 'elsyaa-v2': 8,
+        nested: 9, 'nested-dual': 9, multimenu: 9, cascade: 9, smallcaps: 9
     };
     if (aliasMap[clean]) return aliasMap[clean];
 
@@ -1219,6 +1227,133 @@ async function sendStyledMenu({
 
             const relayedElsyaa = await withMenuTimeout(Dinz.relayMessage(m.chat, elsyaaMsg.message, { messageId: elsyaaMsg.key.id, AI: false }), 22000, 'relayElsyaa');
             if (!relayedElsyaa) throw new Error('relayElsyaa returned empty result');
+            if (isAllMenu) await sendExtraMenuPages(Dinz, m, extraPages);
+            return;
+        }
+
+        if (styleId === 9) {
+            const ownerNumber = String(identity.owner || global.owner || '').replace(/[^0-9]/g, '');
+            const ownerSite = String(global.website || global.ownerBlog || 'https://nimedinz.my.id').trim();
+            const makeCatSelect = (catLabel, secLabel, rows) => ({
+                name: 'single_select',
+                buttonParamsJson: JSON.stringify({
+                    title: toSmallCaps(catLabel),
+                    sections: [{
+                        title: toSmallCaps(secLabel),
+                        rows: rows.map((r) => ({
+                            ...(r.header ? { header: toSmallCaps(r.header) } : {}),
+                            title: toSmallCaps(r.title),
+                            description: toSmallCaps(r.desc),
+                            id: prefixCmd(r.cmd, activePrefix)
+                        }))
+                    }]
+                })
+            });
+
+            const nestedButtons = [
+                {
+                    name: 'cta_url',
+                    buttonParamsJson: JSON.stringify({
+                        display_text: `👤 ${toSmallCaps('Chat Owner')}`,
+                        url: ownerNumber ? `https://wa.me/${ownerNumber}` : 'https://whatsapp.com',
+                        merchant_url: ownerNumber ? `https://wa.me/${ownerNumber}` : 'https://whatsapp.com'
+                    })
+                },
+                {
+                    name: 'cta_url',
+                    buttonParamsJson: JSON.stringify({
+                        display_text: `🌐 ${toSmallCaps('Website Owner')}`,
+                        url: ownerSite,
+                        merchant_url: ownerSite
+                    })
+                },
+                makeCatSelect('🆕 Menu Utama & Update', 'Pilihan Utama', [
+                    { header: 'ALL', title: 'All Menu', desc: 'Tampilkan seluruh perintah bot', cmd: 'allmenu' },
+                    { header: 'NEW', title: 'Menu Update Baru', desc: 'Fitur terbaru & update bot', cmd: 'menu-update' },
+                    { header: 'BOT', title: 'Cek Ping Server', desc: 'Latency & status server', cmd: 'ping' },
+                    { header: 'INFO', title: 'Profil & Limit', desc: 'Info profil & RPG user', cmd: 'profile' }
+                ]),
+                makeCatSelect('🤖 Menu AI & Pintar', 'Daftar Fitur AI', [
+                    { header: 'AI', title: 'Chat AI / Gemini', desc: 'Tanya jawab langsung dengan AI', cmd: 'ai' },
+                    { header: 'AI', title: 'Auto AI Chat', desc: 'Aktifkan obrolan otomatis AI', cmd: 'autoai' },
+                    { header: 'AI', title: 'ChatGPT / DeepSeek', desc: 'Asisten pintar serba bisa', cmd: 'chatgpt' },
+                    { header: 'AI', title: 'Buka Semua Menu AI', desc: 'Lihat seluruh perintah kategori AI', cmd: 'menu-ai' }
+                ]),
+                makeCatSelect('🎵 Musik, Lirik & Call', 'Daftar Fitur Musik & VoIP', [
+                    { header: 'SPOTIFY', title: 'Spotify Wrapped', desc: 'Buat kartu Spotify Wrapped HD', cmd: 'wrapped' },
+                    { header: 'LYRIC', title: 'Spotify Lyric Card', desc: 'Kartu lirik estetik otomatis', cmd: 'lirikcard' },
+                    { header: 'VIDEO', title: 'Spotify Lyric Video', desc: 'Video lirik animasi tersinkron', cmd: 'lirikvid' },
+                    { header: '60FPS', title: 'Coding Lyric Video', desc: 'Video lirik style coding 60FPS', cmd: 'lirikcode' },
+                    { header: 'VOIP', title: 'PlayCall Audio/Video', desc: 'Putar lagu/video di telepon WA', cmd: 'playcall' },
+                    { header: 'VOIP', title: 'Menu Call Lengkap', desc: 'Semua fitur panggilan & antrean', cmd: 'menu-call' }
+                ]),
+                makeCatSelect('🎨 Maker, Stiker & Download', 'Daftar Fitur Kreatif', [
+                    { header: 'HD', title: 'HD / Remini Foto', desc: 'Perjelas kualitas foto jadi HD', cmd: 'hd' },
+                    { header: 'STIKER', title: 'Buat Stiker / Brat', desc: 'Ubah media & teks jadi stiker', cmd: 'menu-stiker' },
+                    { header: 'MAKER', title: 'Menu Maker Lengkap', desc: 'Semua generator kartu & gambar', cmd: 'menu-maker' },
+                    { header: 'DL', title: 'Menu Downloader', desc: 'TikTok, IG, YT, Spotify, dll', cmd: 'menu-download' }
+                ]),
+                makeCatSelect('🛠️ Tools, Grup & Info', 'Daftar Fitur Utilitas', [
+                    { header: 'FILM', title: 'Jadwal Bioskop', desc: 'Cek film tayang seluruh Indonesia', cmd: 'bioskop' },
+                    { header: 'TEMA', title: 'Set Tema Chat WA', desc: 'Ubah warna & wallpaper chat', cmd: 'settema' },
+                    { header: 'GRUP', title: 'Menu Jaga Grup', desc: 'Anti-Link, Anti-SWGC, Anti-Spam', cmd: 'menu-jagagrup' },
+                    { header: 'TOOLS', title: 'Menu Tools Lengkap', desc: 'Tourl, RCH, Converter, dll', cmd: 'menu-tools' }
+                ]),
+                makeCatSelect('🛒 Store, Nokos & Cpanel', 'Daftar Fitur Bisnis', [
+                    { header: 'NOKOS', title: 'Toko Nokos OTP', desc: 'Beli nomor OTP otomatis', cmd: 'nokos' },
+                    { header: 'SALDO', title: 'Profil & Depo Nokos', desc: 'Cek saldo & deposit QRIS', cmd: 'profilenokos' },
+                    { header: 'PANEL', title: 'Menu Cpanel Server', desc: 'Kelola Pterodactyl V1–V3', cmd: 'menu-cpanel' },
+                    { header: 'PPOB', title: 'Menu Toko PPOB', desc: 'Topup game, pulsa & kuota', cmd: 'menu-digiflazz' }
+                ]),
+                makeCatSelect('👑 Owner & Pengaturan', 'Kontrol Owner Bot', [
+                    { header: 'MENU', title: 'Ganti Style Menu', desc: 'Ubah tampilan menu (1–9)', cmd: 'setmenu' },
+                    { header: 'QUOTED', title: 'Atur Fake Quoted', desc: 'Ubah style fake quoted & gambar', cmd: 'setquoted' },
+                    { header: 'TEST', title: 'Test Button Models', desc: 'Playground 15 model button WA', cmd: 'testbutton' },
+                    { header: 'OWNER', title: 'Menu Owner Lengkap', desc: 'Semua perintah khusus owner', cmd: 'menu-owner' }
+                ])
+            ];
+
+            let headerMedia = null;
+            try {
+                headerMedia = imageBuffer
+                    ? await withMenuTimeout(prepareWAMessageMedia({ image: imageBuffer }, { upload: Dinz.waUploadToServer }), 18000, 'prepareNestedMedia')
+                    : await withMenuTimeout(prepareWAMessageMedia({ image: { url: imageUrl } }, { upload: Dinz.waUploadToServer }), 18000, 'prepareNestedMediaUrl');
+            } catch (_) {}
+
+            const nestedMsg = generateWAMessageFromContent(
+                m.chat,
+                {
+                    viewOnceMessage: {
+                        message: {
+                            interactiveMessage: {
+                                header: {
+                                    title: toSmallCaps(botname || 'HuTao - MD'),
+                                    hasMediaAttachment: Boolean(headerMedia?.imageMessage),
+                                    ...(headerMedia?.imageMessage ? { imageMessage: headerMedia.imageMessage } : {})
+                                },
+                                body: { text: cleanCaption },
+                                footer: { text: `© ${botFooterSmallCaps}` },
+                                nativeFlowMessage: {
+                                    messageParamsJson: JSON.stringify({
+                                        bottom_sheet: {
+                                            in_thread_buttons_limit: 3,
+                                            divider_indices: [1, 2, 3, 4, 5, 6, 7, 8],
+                                            list_title: `📂 ${toSmallCaps('Pilih Kategori Menu')}`,
+                                            button_title: `📂 ${toSmallCaps('Buka Kategori Menu')}`
+                                        }
+                                    }),
+                                    buttons: nestedButtons
+                                },
+                                ...(mentions.length ? { contextInfo: { mentionedJid: mentions } } : {})
+                            }
+                        }
+                    }
+                },
+                { quoted: m, userJid: Dinz.user?.id }
+            );
+
+            const relayedNested = await withMenuTimeout(Dinz.relayMessage(m.chat, nestedMsg.message, { messageId: nestedMsg.key.id, AI: false }), 22000, 'relayNested');
+            if (!relayedNested) throw new Error('relayNested returned empty result');
             if (isAllMenu) await sendExtraMenuPages(Dinz, m, extraPages);
             return;
         }

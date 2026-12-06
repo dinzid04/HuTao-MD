@@ -25,6 +25,7 @@
   "dependencies": {
     "@hapi/boom": "^10.0.0",
     "@whiskeysockets/baileys": "https://github.com/dinzid04/hutao-baileys.git",
+    "@rexxhayanasi/elaina-baileys": "^1.4.7",
     "awesome-phonenumber": "^4.4.0",
     "axios": "^1.19.0",
     "big-integer": "^1.6.52",

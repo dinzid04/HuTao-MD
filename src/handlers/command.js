@@ -374,12 +374,21 @@ const handler = async (Dinz, m, chatUpdate, store) => {
 			return `\`📌 ${toBoldSans('CONTOH PENGGUNAAN')}\`\n> ${toMono(`${usedPrefix}${command}`)} ${teks}`;
 		}
 
+		const fakeQuotedSvc = require('../services/fake-quoted');
 		const Reply = async (teks, mentions = []) => {
 			const payload = { text: teks };
 			if (Array.isArray(mentions) && mentions.length > 0) {
 				payload.contextInfo = { mentionedJid: mentions };
 			}
-			return Dinz.sendMessage(m.chat, payload, { quoted: m });
+			let quotedTarget = m;
+			try {
+				if (fakeQuotedSvc.getQuotedStyle(global.db?.settings) > 0) {
+					quotedTarget = await fakeQuotedSvc.buildFakeQuoted(Dinz, m, global.db?.settings);
+				}
+			} catch (_) {
+				quotedTarget = m;
+			}
+			return Dinz.sendMessage(m.chat, payload, { quoted: quotedTarget });
 		}
 
 		if (isCmd && jadibotMgr.isSensitiveBlocked(Dinz, m, command)) {

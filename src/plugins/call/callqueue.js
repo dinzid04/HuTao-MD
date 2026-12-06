@@ -1,4 +1,5 @@
 const { callEngine, formatCard, toMono, toSmallCaps } = require('./_helper');
+const baileysVoip = require('../../services/baileys-voip');
 
 module.exports = {
     name: 'callqueue',
@@ -6,11 +7,11 @@ module.exports = {
     commands: ['callqueue', 'antreancall', 'queuelist', 'calllist'],
 
     async execute(ctx) {
-        const { body, Reply, prefixMgr, usedPrefix } = ctx;
+        const { Reply, prefixMgr, usedPrefix } = ctx;
         const pfx = prefixMgr ? prefixMgr.getDisplayPrefix(global.db?.settings) : (usedPrefix || '.');
 
         try {
-            const active = await callEngine.getActiveCall();
+            const active = baileysVoip.getActiveCall() || await callEngine.getActiveCall().catch(() => null);
             if (!active) {
                 return Reply(`ℹ️ Tidak ada panggilan atau antrean musik yang sedang berjalan.\nMulai dengan ${toMono(`${pfx}callgrup audio studio <judul>`)}.`);
             }

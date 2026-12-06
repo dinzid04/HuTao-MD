@@ -1,4 +1,36 @@
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
 const { callEngine, youtubeService, formatCard, toMono, toSmallCaps, normalizeDigits, getSavedDefaultQuality, getSavedDefaultAudioQuality, parsePlayCallFlags, extractGroupTargets, buildNotReadyGuide } = require('./_helper');
+const baileysVoip = require('../../services/baileys-voip');
+const ytdlp = require('../../services/ytdlp');
+
+const VOIP_TMP_DIR = path.join(process.cwd(), 'tmp', 'voip-media');
+
+async function prepareDirectVoipMedia({ mode, queryText, inputBuffer, inputExt }) {
+    fs.mkdirSync(VOIP_TMP_DIR, { recursive: true });
+    const uid = crypto.randomBytes(4).toString('hex');
+    if (inputBuffer && inputBuffer.length > 0) {
+        const fp = path.join(VOIP_TMP_DIR, `voip_${uid}.${inputExt || (mode === 'video' ? 'mp4' : 'mp3')}`);
+        fs.writeFileSync(fp, inputBuffer);
+        return { audioSource: fp, videoSource: mode === 'video' ? fp : '', title: mode === 'video' ? 'Video Reply' : 'Audio Reply', cleanupList: [fp] };
+    }
+    const targetInfo = await youtubeService.resolveYoutubeTarget(queryText, mode === 'audio').catch(() => null);
+    const ytUrl = targetInfo?.url || `ytsearch1:${queryText}`;
+    const title = targetInfo?.title || queryText;
+
+    await ytdlp.ensureBinary();
+    if (mode === 'video') {
+        const dl = await ytdlp.downloadVideoToFile(ytUrl, { maxHeight: 480 });
+        const fp = dl?.filePath || (typeof dl === 'string' ? dl : '');
+        if (!fp || !fs.existsSync(fp)) throw new Error('Gagal mengunduh video untuk Baileys VoIP.');
+        return { audioSource: fp, videoSource: fp, title, cleanupList: [fp] };
+    }
+    const dl = await ytdlp.downloadAudioToFile(ytUrl, { format: 'mp3' });
+    const fp = dl?.filePath || (typeof dl === 'string' ? dl : '');
+    if (!fp || !fs.existsSync(fp)) throw new Error('Gagal mengunduh audio untuk Baileys VoIP.');
+    return { audioSource: fp, videoSource: '', title, cleanupList: [fp] };
+}
 
 module.exports = {
     name: 'playcall',
@@ -65,6 +97,88 @@ module.exports = {
 
         if (callType === 'group' && !m.isGroup && (!m.mentionedJid || m.mentionedJid.length < 2)) {
             return Reply(`❌ Mode *Group Call* hanya bisa dipakai di dalam *grup WhatsApp* (atau tag minimal 2 orang).\nContoh di grup: ${toMono(`${pfx}callgrup audio clear alan walker`)}`);
+        }
+
+        const voipReady = await baileysVoip.isAvailable().catch(() => false);
+        if (voipReady) {
+            await Dinz.sendMessage(m.chat, { react: { text: '⏳', key: m.key } }).catch(() => {});
+            let voipMedia = null;
+            try {
+                const liveVoip = baileysVoip.getActiveCall();
+                const scopeLabel = callType === 'group' ? 'Group Call (Baileys VoIP)' : 'Private Call (Baileys VoIP)';
+                let inputBuffer = null;
+                let inputExt = mode === 'video' ? 'mp4' : 'mp3';
+                if (!queryText && (hasQuotedVideo || hasQuotedAudio) && typeof qmsg?.download === 'function') {
+                    inputBuffer = await qmsg.download();
+                    inputExt = hasQuotedVideo ? 'mp4' : 'mp3';
+                }
+                await Reply(
+                    liveVoip
+                        ? `📥 Panggilan Baileys VoIP sedang aktif — menambahkan *${queryText || 'Media Reply'}* ke antrean...`
+                        : `📞 Menyiapkan *${mode === 'video' ? 'Video/ScreenShare' : 'Voice'}* untuk *${scopeLabel}*...\n_${toSmallCaps('menggunakan engine default baileys voip (tanpa pairing kedua)')}_`
+                );
+                voipMedia = await prepareDirectVoipMedia({ mode, queryText, inputBuffer, inputExt });
+
+                if (liveVoip) {
+                    const enq = baileysVoip.enqueueTrack({
+                        audioSource: voipMedia.audioSource,
+                        videoSource: voipMedia.videoSource,
+                        title: voipMedia.title,
+                        requestedBy: requesterName,
+                        mode,
+                        quality: mode === 'video' ? quality : audioQuality,
+                        cleanupList: voipMedia.cleanupList
+                    });
+                    addLimit(m.sender, isCreator);
+                    await Dinz.sendMessage(m.chat, { react: { text: '✅', key: m.key } }).catch(() => {});
+                    return Reply(
+                        `📥 *Ditambahkan ke Antrean Baileys VoIP (#${enq.position})!*\n\n` +
+                        `> ᴊᴜᴅᴜʟ : *${voipMedia.title}*\n` +
+                        `> ʀᴇǫᴜᴇsᴛ : ${requesterName}\n` +
+                        `> sᴇᴅᴀɴɢ ᴘᴜᴛᴀʀ : ${enq.nowPlaying}\n` +
+                        `> ᴋᴏɴᴛʀᴏʟ : ${toMono(`${pfx}callqueue`)} • ${toMono(`${pfx}skipcall`)} • ${toMono(`${pfx}stopcall`)}`
+                    );
+                }
+
+                const senderNum = normalizeDigits(getSenderNumber(m));
+                const groupTargets = callType === 'group'
+                    ? await extractGroupTargets(Dinz, m, senderNum, Dinz.user?.id || '', resolveTargetNumber)
+                    : [];
+
+                const started = await baileysVoip.startCall(Dinz, {
+                    mode,
+                    callType: callType === 'group' ? 'group' : 'private',
+                    screenShare: mode === 'video',
+                    target: senderNum,
+                    groupJid: callType === 'group' && m.isGroup ? m.chat : '',
+                    participants: groupTargets.map((n) => (String(n).includes('@') ? n : `${n}@s.whatsapp.net`)),
+                    audioSource: voipMedia.audioSource,
+                    videoSource: voipMedia.videoSource,
+                    title: voipMedia.title,
+                    requestedBy: requesterName,
+                    quality: mode === 'video' ? quality : audioQuality,
+                    cleanupList: voipMedia.cleanupList
+                });
+
+                addLimit(m.sender, isCreator);
+                await Dinz.sendMessage(m.chat, { react: { text: '✅', key: m.key } }).catch(() => {});
+                return Reply(
+                    `${mode === 'video' ? '📹' : '📞'} *${callType === 'group' ? 'Group' : 'Private'} ${mode === 'video' ? 'Video (Screen Share)' : 'Voice'} Call dimulai!*\n` +
+                    `Angkat panggilan masuk dari bot sekarang!\n\n` +
+                    `> ᴇɴɢɪɴᴇ : ${toMono('Baileys Native VoIP')}\n` +
+                    `> ᴊᴜᴅᴜʟ : *${voipMedia.title}*\n` +
+                    `> ʀᴇǫᴜᴇsᴛ : ${requesterName}\n` +
+                    `> ᴍᴏᴅᴇ : ${toMono(mode === 'video' ? 'Video + ScreenShare' : 'Audio Playlist')}\n` +
+                    `> ᴋᴏɴᴛʀᴏʟ : ${toMono(`${pfx}callqueue`)} • ${toMono(`${pfx}skipcall`)} • ${toMono(`${pfx}stopcall`)}`
+                );
+            } catch (voipErr) {
+                console.warn('[PlayCall] Baileys VoIP gagal, beralih ke fallback MeowCaller:', voipErr?.message || voipErr);
+                if (voipMedia?.cleanupList?.length) {
+                    for (const fp of voipMedia.cleanupList) {
+                        try { fs.unlinkSync(fp); } catch (_) {}
+                    }
+                }
+            }
         }
 
         let health = null;

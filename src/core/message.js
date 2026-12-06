@@ -1433,19 +1433,31 @@ async function Serialize(Dinz, msg, store) {
             if (!m.senderLid) {
                 m.senderLid = resolvePhoneToLid(m.sender, null);
             }
-            const altDm = (m.key?.remoteJidAlt && String(m.key.remoteJidAlt).includes('@s.whatsapp.net'))
+            let altDm = (m.key?.remoteJidAlt && String(m.key.remoteJidAlt).includes('@s.whatsapp.net'))
                 ? Dinz.decodeJid(m.key.remoteJidAlt)
                 : '';
+            if (!altDm && m.chat && m.chat.endsWith('@lid')) {
+                try {
+                    const mappedPn = await Dinz?.signalRepository?.lidMapping?.getPNForLID?.(m.chat);
+                    if (mappedPn && String(mappedPn).includes('@s.whatsapp.net')) {
+                        altDm = Dinz.decodeJid(mappedPn);
+                    }
+                } catch (_) {}
+            }
             if (m.sender && m.sender.endsWith('@lid')) {
                 const resolvedPm = altDm || resolveLidToPhone(m.sender, null);
                 if (resolvedPm && !resolvedPm.endsWith('@lid')) {
+                    recordLidPair(m.sender, resolvedPm, m.pushName || '', Dinz);
                     m.sender = resolvedPm;
                 }
             }
             if (m.chat && m.chat.endsWith('@lid')) {
                 const resolvedChat = altDm || resolveLidToPhone(m.chat, null);
                 if (resolvedChat && !resolvedChat.endsWith('@lid')) {
+                    recordLidPair(m.chat, resolvedChat, m.pushName || '', Dinz);
                     m.pnChat = resolvedChat;
+                    m.chat = resolvedChat;
+                    m.key = { ...m.key, remoteJid: resolvedChat };
                 }
             }
         }

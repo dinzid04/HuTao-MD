@@ -20,6 +20,10 @@ module.exports = {
             '> ◦ lirikcard\n' +
             '> ◦ lirikvid\n' +
             '> ◦ lirikcode\n' +
+            '> ◦ setquoted 🅞\n' +
+            '> ◦ setmenu 🅞\n' +
+            '> ◦ testbutton 🅞\n' +
+            '> ◦ testcase\n' +
             '> ◦ bioskop\n' +
             '> ◦ jadwalbioskop\n' +
             '> ◦ ass 🅐\n' +

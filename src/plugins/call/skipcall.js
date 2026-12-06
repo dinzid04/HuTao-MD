@@ -1,4 +1,5 @@
 const { callEngine, toMono } = require('./_helper');
+const baileysVoip = require('../../services/baileys-voip');
 
 module.exports = {
     name: 'skipcall',
@@ -6,11 +7,13 @@ module.exports = {
     commands: ['skipcall', 'nextcall', 'callskip', 'callnext'],
 
     async execute(ctx) {
-        const { Dinz, m, text, Reply } = ctx;
+        const { Dinz, m, Reply } = ctx;
 
         await Dinz.sendMessage(m.chat, { react: { text: '⏭️', key: m.key } }).catch(() => {});
         try {
-            const res = await callEngine.skipCallTrack();
+            const res = baileysVoip.getActiveCall()
+                ? await baileysVoip.skipTrack()
+                : await callEngine.skipCallTrack();
             if (!res?.skipped) {
                 return Reply('ℹ️ Tidak ada panggilan aktif yang bisa dilewati.');
             }
@@ -27,6 +30,5 @@ module.exports = {
         } catch (err) {
             return Reply(`❌ Gagal skip lagu call: ${err.message}`);
         }
-        return true;
     }
 };

@@ -129,7 +129,7 @@ module.exports = {
             } else if (sub === 'update' || sub === 'fiturbaru' || sub === 'changelog' || sub === 'whatsnew') {
                 const block = global.menuupdate || global.menuUpdate || (
                     '`⌜ Menu Update Baru ⌟`\n' +
-                    '> ◦ profilenokos\n> ◦ deponokos\n> ◦ wrapped\n> ◦ spotifywrapped\n> ◦ lirikcard\n> ◦ lirikvid\n> ◦ lirikcode\n> ◦ bioskop\n> ◦ jadwalbioskop\n> ◦ ass 🅐\n> ◦ antistikersound 🅐\n> ◦ dinzcdn\n> ◦ botstatus 🅞\n' +
+                    '> ◦ profilenokos\n> ◦ deponokos\n> ◦ wrapped\n> ◦ spotifywrapped\n> ◦ lirikcard\n> ◦ lirikvid\n> ◦ lirikcode\n> ◦ setquoted 🅞\n> ◦ setmenu 🅞\n> ◦ testbutton 🅞\n> ◦ testcase\n> ◦ bioskop\n> ◦ jadwalbioskop\n> ◦ ass 🅐\n> ◦ antistikersound 🅐\n> ◦ dinzcdn\n> ◦ botstatus 🅞\n' +
                     '> ◦ rvo\n> ◦ toko\n> ◦ todo\n> ◦ nokos\n> ◦ pulsa\n> ◦ autoai\n' +
                     '> ◦ saudio\n> ◦ ewallet\n> ◦ settema\n> ◦ tokenpln\n> ◦ pomodoro\n' +
                     '> ◦ belinokos\n> ◦ mediadown\n> ◦ paketdata\n> ◦ topupgame\n' +

@@ -658,6 +658,16 @@ function wrapQueuedSendMessage(sock, sentMessageCache, groupCache = null) {
         const originalRelayMessage = sock.relayMessage.bind(sock);
         sock.relayMessage = async (jid, message, opts = {}) => {
             let targetJid = jid;
+            const resolvePnForLid = async (j) => {
+                if (typeof j !== 'string' || !j.endsWith('@lid')) return '';
+                const digits = j.split('@')[0].split(':')[0].replace(/[^0-9]/g, '');
+                if (digits && global.lidMap?.[digits]) return `${global.lidMap[digits]}@s.whatsapp.net`;
+                try {
+                    const pn = await sock?.signalRepository?.lidMapping?.getPNForLID?.(j);
+                    if (pn && String(pn).includes('@s.whatsapp.net')) return String(pn).replace(/:\d+@/, '@');
+                } catch (_) {}
+                return '';
+            };
             const getAltDmJid = (j) => {
                 if (typeof j !== 'string' || j.endsWith('@g.us') || j.endsWith('@newsletter')) return '';
                 const digits = j.split('@')[0].split(':')[0].replace(/[^0-9]/g, '');
@@ -666,6 +676,10 @@ function wrapQueuedSendMessage(sock, sentMessageCache, groupCache = null) {
                 if (j.endsWith('@s.whatsapp.net') && global.phoneToLidMap?.[digits]) return `${global.phoneToLidMap[digits]}@lid`;
                 return '';
             };
+            if (!opts?.participant && typeof targetJid === 'string' && targetJid.endsWith('@lid')) {
+                const mappedPn = await resolvePnForLid(targetJid);
+                if (mappedPn) targetJid = mappedPn;
+            }
             const msgId = opts?.messageId || (typeof generateMessageID === 'function' ? generateMessageID() : undefined);
             recordSentBotMessage(msgId, message, sentMessageCache);
 
@@ -734,6 +748,16 @@ function wrapQueuedSendMessage(sock, sentMessageCache, groupCache = null) {
     sock.sendMessage = async (jid, content, options) => {
         let targetJid = jid;
         let sendOpts = options;
+        const resolvePnForLid = async (j) => {
+            if (typeof j !== 'string' || !j.endsWith('@lid')) return '';
+            const digits = j.split('@')[0].split(':')[0].replace(/[^0-9]/g, '');
+            if (digits && global.lidMap?.[digits]) return `${global.lidMap[digits]}@s.whatsapp.net`;
+            try {
+                const pn = await sock?.signalRepository?.lidMapping?.getPNForLID?.(j);
+                if (pn && String(pn).includes('@s.whatsapp.net')) return String(pn).replace(/:\d+@/, '@');
+            } catch (_) {}
+            return '';
+        };
         const getAltDmJid = (j) => {
             if (typeof j !== 'string' || j.endsWith('@g.us') || j.endsWith('@newsletter')) return '';
             const digits = j.split('@')[0].split(':')[0].replace(/[^0-9]/g, '');
@@ -742,6 +766,24 @@ function wrapQueuedSendMessage(sock, sentMessageCache, groupCache = null) {
             if (j.endsWith('@s.whatsapp.net') && global.phoneToLidMap?.[digits]) return `${global.phoneToLidMap[digits]}@lid`;
             return '';
         };
+        if (typeof targetJid === 'string' && targetJid.endsWith('@lid')) {
+            const mappedPnJid = await resolvePnForLid(targetJid);
+            if (mappedPnJid) {
+                targetJid = mappedPnJid;
+            }
+        }
+        if (sendOpts && sendOpts.quoted && sendOpts.quoted.key && typeof targetJid === 'string' && !targetJid.endsWith('@g.us')) {
+            const qJid = sendOpts.quoted.key.remoteJid;
+            if (qJid && qJid.endsWith('@lid') && targetJid.endsWith('@s.whatsapp.net')) {
+                sendOpts = {
+                    ...sendOpts,
+                    quoted: {
+                        ...sendOpts.quoted,
+                        key: { ...sendOpts.quoted.key, remoteJid: targetJid }
+                    }
+                };
+            }
+        }
         const safeContent = sanitizeMessagePayload(content);
         if (!sock.isJadibot && typeof safeContent?.text === 'string' && safeContent.text.length > 0) {
             try {
@@ -985,13 +1027,21 @@ async function _startBotInner() {
         getMessage: async (key) => {
             try {
                 if (!key || !key.id) return undefined;
+                const toProtoMsg = (raw) => {
+                    if (!raw) return undefined;
+                    try {
+                        return proto?.Message?.fromObject ? proto.Message.fromObject(raw) : raw;
+                    } catch (_) {
+                        return raw;
+                    }
+                };
                 const cached = sentMessageCache.get(key.id);
-                if (cached) return cached;
+                if (cached) return toProtoMsg(cached);
                 const relayHit = global._baileysSentCache?.get(key.id);
-                if (relayHit?.msg) return relayHit.msg;
+                if (relayHit?.msg) return toProtoMsg(relayHit.msg);
                 if (key.remoteJid) {
                     const loaded = await store.loadMessage(key.remoteJid, key.id);
-                    if (loaded?.message) return loaded.message;
+                    if (loaded?.message) return toProtoMsg(loaded.message);
                 }
                 const rawDigits = String(key.remoteJid || '').split('@')[0].split(':')[0].replace(/[^0-9]/g, '');
                 if (rawDigits) {
@@ -1000,7 +1050,7 @@ async function _startBotInner() {
                     if (global.phoneToLidMap?.[rawDigits]) altJids.push(`${global.phoneToLidMap[rawDigits]}@lid`);
                     for (const alt of altJids) {
                         const altLoaded = await store.loadMessage(alt, key.id);
-                        if (altLoaded?.message) return altLoaded.message;
+                        if (altLoaded?.message) return toProtoMsg(altLoaded.message);
                     }
                 }
                 // Fallback scan cepat lintas chat di store.messages jika remoteJid berbeda format (@lid vs @s.whatsapp.net)

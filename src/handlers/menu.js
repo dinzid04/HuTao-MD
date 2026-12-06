@@ -395,7 +395,7 @@ if (autoMenus) {
 
     global.menuupdate = buildMenuBlock('Menu Update Baru', [
         'profilenokos', 'deponokos', 'cekdeponokos', 'bataldeponokos',
-        'wrapped', 'spotifywrapped', 'lirikcard', 'lirikvid', 'lirikcode', 'bioskop', 'jadwalbioskop', 'ass 🅐', 'antistikersound 🅐',
+        'wrapped', 'spotifywrapped', 'lirikcard', 'lirikvid', 'lirikcode', 'setquoted 🅞', 'setmenu 🅞', 'testbutton 🅞', 'testcase', 'bioskop', 'jadwalbioskop', 'ass 🅐', 'antistikersound 🅐',
         'dinzcdn', 'hd', 'remini', 'botstatus 🅞', 'testbutton 🅞',
         'toko', 'topupgame', 'pulsa', 'paketdata', 'tokenpln', 'ewallet',
         'nokos', 'belinokos', 'gachanokos', 'statzelapi',

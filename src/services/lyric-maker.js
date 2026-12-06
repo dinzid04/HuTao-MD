@@ -504,22 +504,85 @@ async function downloadAudioForLyricVideo(query, { targetDurationSec = null } = 
 
 function buildAudioSeekArgs(audioFilePath, audioStartSec, dur) {
     const start = Math.max(0, Number(audioStartSec) || 0);
-    const args = [];
-    if (start > 2.5) {
-        const coarse = start - 2.0;
-        args.push('-ss', coarse.toFixed(3), '-i', audioFilePath, '-ss', '2.000');
-    } else {
-        args.push('-i', audioFilePath, '-ss', start.toFixed(3));
-    }
-    args.push(
-        '-t', dur.toFixed(3),
+    const fadeOutStart = Math.max(0.5, dur - 0.7).toFixed(2);
+    return [
+        '-i', audioFilePath,
         '-map', '0:v:0',
         '-map', '1:a:0',
-        '-af', `afade=t=in:st=0:d=0.35,afade=t=out:st=${Math.max(0.5, dur - 0.7).toFixed(2)}:d=0.65`,
+        '-af', `atrim=start=${start.toFixed(3)}:duration=${dur.toFixed(3)},asetpts=PTS-STARTPTS,afade=t=in:st=0:d=0.35,afade=t=out:st=${fadeOutStart}:d=0.65`,
         '-c:a', 'aac',
         '-b:a', '128k'
-    );
-    return args;
+    ];
+}
+
+function parseLrcText(lrcStr) {
+    const out = [];
+    for (const rawLine of String(lrcStr || '').split(/\r?\n/)) {
+        const line = rawLine.trim();
+        if (!line) continue;
+        const tags = [...line.matchAll(/\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]/g)];
+        if (!tags.length) continue;
+        const text = line.replace(/\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]/g, '').trim();
+        if (!text) continue;
+        for (const m of tags) {
+            const min = parseInt(m[1], 10);
+            const sec = parseInt(m[2], 10);
+            const msRaw = m[3] || '0';
+            const ms = parseInt(msRaw.padEnd(3, '0').slice(0, 3), 10);
+            out.push({ time: Number((min * 60 + sec + ms / 1000).toFixed(3)), text });
+        }
+    }
+    out.sort((a, b) => a.time - b.time);
+    return out;
+}
+
+async function fetchLrclibSynced(title, artist, targetDurationSec = null) {
+    try {
+        const q = [title, artist].filter(Boolean).join(' ').trim();
+        if (!q) return null;
+        const res = await axios.get(`https://lrclib.net/api/search?q=${encodeURIComponent(q)}`, {
+            timeout: 12000,
+            headers: { 'User-Agent': 'HuTaoMD/1.8 (https://github.com/dinzid04/HuTao-MD)' }
+        });
+        const list = Array.isArray(res.data) ? res.data.filter((x) => x && x.syncedLyrics) : [];
+        if (!list.length) return null;
+
+        const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+        const nTitle = norm(title);
+        const nArtist = norm(artist);
+
+        let best = null;
+        let bestScore = -999;
+        for (const item of list) {
+            let sc = 0;
+            const itTitle = norm(item.trackName);
+            const itArtist = norm(item.artistName);
+            if (nTitle && (itTitle === nTitle || itTitle.includes(nTitle) || nTitle.includes(itTitle))) sc += 40;
+            if (nArtist && (itArtist === nArtist || itArtist.includes(nArtist) || nArtist.includes(itArtist))) sc += 30;
+            if (targetDurationSec && Number(item.duration) > 0) {
+                const diff = Math.abs(Number(item.duration) - targetDurationSec);
+                if (diff <= 2) sc += 50;
+                else if (diff <= 5) sc += 30;
+                else if (diff > 15) sc -= 40;
+            }
+            if (sc > bestScore) {
+                bestScore = sc;
+                best = item;
+            }
+        }
+        if (!best) return null;
+        const synced = parseLrcText(best.syncedLyrics);
+        if (synced.length < 2) return null;
+        return {
+            title: best.trackName || title,
+            artist: best.artistName || artist,
+            trackLength: Number(best.duration) || null,
+            synced,
+            lyrics: best.plainLyrics || synced.map((x) => x.text).join('\n')
+        };
+    } catch (_) {
+        return null;
+    }
 }
 
 async function renderLyricVideoBuffer({
@@ -653,68 +716,89 @@ async function renderLyricVideoBuffer({
             const t = frame / FPS;
             ctx.drawImage(bgCanvas, 0, 0);
 
-            let activeIdx = 0;
+            let activeIdx = -1;
             for (let i = 0; i < prepared.length; i++) {
                 if (t >= prepared[i].start) activeIdx = i;
                 else break;
             }
 
-            const cur = prepared[activeIdx];
-            const prev = activeIdx > 0 ? prepared[activeIdx - 1] : null;
-            const next = activeIdx + 1 < prepared.length ? prepared[activeIdx + 1] : null;
+            const barW = W - padX * 2;
+            const barY = H - 102;
+            const activeFont = 46;
+            const activeLineH = 58;
 
-            const sinceStart = Math.max(0, t - cur.start);
-            const slideEase = easeOutCubic(Math.min(1, sinceStart / 0.38));
-            const slideOffset = (1 - slideEase) * 44;
-
-            const lineProgress = Math.max(0, Math.min(1, sinceStart / Math.max(0.6, cur.dur * 0.92)));
-            const activeFont = 48;
-            const activeLineH = 60;
-            const activeCenterY = 305 + slideOffset;
-
-            if (prev) {
-                const prevY = 195 - (slideEase * 12);
+            if (activeIdx === -1) {
+                const upcoming = prepared[0];
+                const pulse = 0.45 + 0.35 * Math.sin(t * 4.5);
                 ctx.save();
-                ctx.globalAlpha = 0.24 * (1 - slideEase * 0.25);
-                prev.wrapped.slice(-2).forEach((ln, idx) => {
-                    drawBoldText(ctx, ln, padX, prevY + idx * 42, 34, pal.textMain, 0.015);
-                });
+                ctx.globalAlpha = pulse;
+                drawBoldText(ctx, '•  •  •', padX, 240, 38, pal.textMain, 0.02);
                 ctx.restore();
-            }
-
-            const totalChars = cur.wrapped.reduce((s, l) => s + l.length, 0) || 1;
-            let charCursor = 0;
-            cur.wrapped.forEach((ln, idx) => {
-                const segStartFrac = charCursor / totalChars;
-                const segEndFrac = (charCursor + ln.length) / totalChars;
-                charCursor += ln.length;
-                const localProg = (lineProgress - segStartFrac) / Math.max(0.01, segEndFrac - segStartFrac);
-                drawProgressiveLine(
-                    ctx,
-                    ln,
-                    padX,
-                    activeCenterY + idx * activeLineH,
-                    activeFont,
-                    localProg,
-                    pal.textMain,
-                    pal.textDim
-                );
-            });
-
-            if (next) {
-                const nextY = activeCenterY + cur.wrapped.length * activeLineH + 34;
-                if (nextY < H - 135) {
+                if (upcoming) {
                     ctx.save();
-                    ctx.globalAlpha = 0.34;
-                    next.wrapped.slice(0, 2).forEach((ln, idx) => {
-                        drawBoldText(ctx, ln, padX, nextY + idx * 42, 34, pal.textMain, 0.015);
+                    ctx.globalAlpha = 0.42;
+                    upcoming.wrapped.slice(0, 3).forEach((ln, idx) => {
+                        drawBoldText(ctx, ln, padX, 315 + idx * activeLineH, activeFont, pal.textMain, 0.02);
                     });
                     ctx.restore();
                 }
+            } else {
+                const cur = prepared[activeIdx];
+                const prev = activeIdx > 0 ? prepared[activeIdx - 1] : null;
+                const next = activeIdx + 1 < prepared.length ? prepared[activeIdx + 1] : null;
+
+                const sinceStart = Math.max(0, t - cur.start);
+                const slideEase = easeOutCubic(Math.min(1, sinceStart / 0.32));
+                const slideOffset = (1 - slideEase) * 38;
+
+                const lineProgress = Math.max(0, Math.min(1, sinceStart / Math.max(0.5, cur.dur * 0.90)));
+                const activeCenterY = (cur.wrapped.length >= 3 ? 282 : 302) + slideOffset;
+
+                if (prev) {
+                    const prevLines = prev.wrapped.slice(-2);
+                    const prevY = (prevLines.length > 1 ? 176 : 206) - (slideEase * 10);
+                    ctx.save();
+                    ctx.globalAlpha = 0.24 * (1 - slideEase * 0.2);
+                    prevLines.forEach((ln, idx) => {
+                        drawBoldText(ctx, ln, padX, prevY + idx * 40, 32, pal.textMain, 0.015);
+                    });
+                    ctx.restore();
+                }
+
+                const totalChars = cur.wrapped.reduce((s, l) => s + l.length, 0) || 1;
+                let charCursor = 0;
+                cur.wrapped.forEach((ln, idx) => {
+                    const segStartFrac = charCursor / totalChars;
+                    const segEndFrac = (charCursor + ln.length) / totalChars;
+                    charCursor += ln.length;
+                    const localProg = (lineProgress - segStartFrac) / Math.max(0.01, segEndFrac - segStartFrac);
+                    drawProgressiveLine(
+                        ctx,
+                        ln,
+                        padX,
+                        activeCenterY + idx * activeLineH,
+                        activeFont,
+                        localProg,
+                        pal.textMain,
+                        pal.textDim
+                    );
+                });
+
+                if (next) {
+                    const nextY = activeCenterY + cur.wrapped.length * activeLineH + 26;
+                    const availH = (barY - 22) - nextY;
+                    const maxNextLines = Math.min(2, Math.floor(availH / 40));
+                    if (maxNextLines >= 1) {
+                        ctx.save();
+                        ctx.globalAlpha = 0.34;
+                        next.wrapped.slice(0, maxNextLines).forEach((ln, idx) => {
+                            drawBoldText(ctx, ln, padX, nextY + idx * 40, 32, pal.textMain, 0.015);
+                        });
+                        ctx.restore();
+                    }
+                }
             }
 
-            const barW = W - padX * 2;
-            const barY = H - 102;
             ctx.fillStyle = pal.isLight ? 'rgba(0,0,0,0.12)' : 'rgba(255,255,255,0.16)';
             drawRoundedRectPath(ctx, padX, barY, barW, 4, 2);
             ctx.fill();
@@ -743,27 +827,32 @@ async function resolveAutoSongBundle(query, { startSec = null, durationSec = 16 
     const spot = await wrappedSvc.searchSpotifyTrack(query);
     const searchTitle = spot.title && spot.title !== 'Unknown' ? spot.title : query;
     const searchArtist = spot.artist && spot.artist !== 'Unknown Artist' ? spot.artist : '';
+    const spotDurSec = spot?.durationMs ? Math.round(spot.durationMs / 1000) : null;
 
+    let lrcRes = await fetchLrclibSynced(searchTitle, searchArtist, spotDurSec);
     let mxm = null;
-    try {
-        mxm = await musixmatch.getLyrics({
-            track: searchTitle,
-            artist: searchArtist || undefined,
-            q: !searchArtist ? query : undefined
-        });
-    } catch (_) {
+    if (!lrcRes) {
         try {
-            mxm = await musixmatch.getLyrics({ q: query });
-        } catch (__) {}
+            mxm = await musixmatch.getLyrics({
+                track: searchTitle,
+                artist: searchArtist || undefined,
+                q: !searchArtist ? query : undefined
+            });
+        } catch (_) {
+            try {
+                mxm = await musixmatch.getLyrics({ q: query });
+            } catch (__) {}
+        }
     }
+    const lyricSrc = lrcRes || mxm;
 
-    const title = spot.title && spot.title !== 'Unknown' ? spot.title : (mxm?.title || query);
-    const artist = searchArtist || mxm?.artist || 'Unknown Artist';
+    const title = spot.title && spot.title !== 'Unknown' ? spot.title : (lyricSrc?.title || query);
+    const artist = searchArtist || lyricSrc?.artist || 'Unknown Artist';
     const coverUrl = spot.albumCover || (mxm?.cover && !/nocover/i.test(mxm.cover) ? mxm.cover : null);
     const coverBuffer = coverUrl ? await fetchBuffer(coverUrl).catch(() => null) : null;
 
     const dur = Math.max(5, Math.min(60, Number(durationSec) || 16));
-    const rawSynced = Array.isArray(mxm?.synced) ? mxm.synced.filter((x) => x.text && x.text.trim()) : [];
+    const rawSynced = Array.isArray(lyricSrc?.synced) ? lyricSrc.synced.filter((x) => x.text && x.text.trim()) : [];
     const parsedStart = parseTimeToSeconds(startSec);
     const hasCustomStart = parsedStart !== null;
     let chosenStart = 0;
@@ -780,9 +869,9 @@ async function resolveAutoSongBundle(query, { startSec = null, durationSec = 16 
         const prevIdx = rawSynced.reduce((acc, x, i) => (x.time <= chosenStart ? i : acc), -1);
         const windowLines = rawSynced.filter((x) => x.time >= chosenStart && x.time <= chosenStart + dur);
 
-        if (prevIdx >= 0 && rawSynced[prevIdx].time < chosenStart && (chosenStart - rawSynced[prevIdx].time) < 5.0) {
+        if (prevIdx >= 0 && rawSynced[prevIdx].time < chosenStart && (chosenStart - rawSynced[prevIdx].time) < 4.0) {
             const carried = rawSynced[prevIdx];
-            if (!windowLines.length || windowLines[0].time > chosenStart + 0.15) {
+            if (!windowLines.length || windowLines[0].time > chosenStart + 0.25) {
                 windowLines.unshift({ time: chosenStart, text: carried.text });
             }
         }
@@ -795,15 +884,14 @@ async function resolveAutoSongBundle(query, { startSec = null, durationSec = 16 
             time: Math.max(0, Number((x.time - chosenStart).toFixed(3))),
             text: x.text.trim()
         }));
-    } else if (mxm?.lyrics) {
-        const plainLines = mxm.lyrics.split('\n').map((s) => s.trim()).filter(Boolean).slice(0, Math.max(6, Math.round(dur / 3)));
+    } else if (lyricSrc?.lyrics) {
+        const plainLines = lyricSrc.lyrics.split('\n').map((s) => s.trim()).filter(Boolean).slice(0, Math.max(6, Math.round(dur / 3)));
         const step = dur / Math.max(1, plainLines.length);
         sliceLines = plainLines.map((ln, idx) => ({ time: Number((idx * step).toFixed(3)), text: ln }));
         chosenStart = hasCustomStart ? Math.max(0, parsedStart) : 30;
     }
 
-    const spotDurSec = spot?.durationMs ? Math.round(spot.durationMs / 1000) : null;
-    const mxmDurSec = mxm?.trackLength ? Number(mxm.trackLength) : null;
+    const mxmDurSec = lyricSrc?.trackLength ? Number(lyricSrc.trackLength) : null;
     const targetDurationSec = spotDurSec || mxmDurSec || null;
 
     return {
@@ -811,7 +899,7 @@ async function resolveAutoSongBundle(query, { startSec = null, durationSec = 16 
         artist,
         coverUrl,
         coverBuffer,
-        plainLyrics: mxm?.lyrics || '',
+        plainLyrics: lyricSrc?.lyrics || '',
         syncedSlice: sliceLines,
         audioStartSec: chosenStart,
         durationSec: dur,
@@ -1033,13 +1121,14 @@ async function renderCodingLyricVideoBuffer({
             const t = frame / FPS;
             ctx.drawImage(bgCanvas, 0, 0);
 
-            let activeIdx = 0;
+            let activeIdx = -1;
             for (let i = 0; i < prepared.length; i++) {
                 if (t >= prepared[i].start) activeIdx = i;
                 else break;
             }
 
-            smoothScrollIdx += (activeIdx - smoothScrollIdx) * 0.14;
+            const targetScroll = activeIdx >= 0 ? activeIdx : 0;
+            smoothScrollIdx += (targetScroll - smoothScrollIdx) * 0.14;
 
             ctx.save();
             ctx.beginPath();

@@ -1,0 +1,268 @@
+const fs = require('fs');
+const path = require('path');
+
+let voipClient = null;
+let attachedSock = null;
+let cachedModule = null;
+let activeSession = null;
+
+function getFfmpegBin() {
+    if (process.env.FFMPEG_PATH && fs.existsSync(process.env.FFMPEG_PATH)) return process.env.FFMPEG_PATH;
+    try {
+        const inst = require('@ffmpeg-installer/ffmpeg');
+        if (inst?.path && fs.existsSync(inst.path)) return inst.path;
+    } catch (_) {}
+    return 'ffmpeg';
+}
+
+async function loadVoipExport() {
+    if (cachedModule) return cachedModule;
+    try {
+        const mainB = require('@whiskeysockets/baileys');
+        if (typeof mainB?.makeVoipClient === 'function') {
+            cachedModule = mainB;
+            return cachedModule;
+        }
+    } catch (_) {}
+    try {
+        const elaina = await import('@rexxhayanasi/elaina-baileys');
+        if (typeof elaina?.makeVoipClient === 'function') {
+            cachedModule = elaina;
+            return cachedModule;
+        }
+    } catch (_) {}
+    return null;
+}
+
+async function isAvailable() {
+    const mod = await loadVoipExport();
+    return Boolean(mod && typeof mod.makeVoipClient === 'function');
+}
+
+async function ensureVoipClient(sock) {
+    const mod = await loadVoipExport();
+    if (!mod || typeof mod.makeVoipClient !== 'function') {
+        throw new Error('Modul Baileys VoIP (makeVoipClient) belum tersedia.');
+    }
+    if (!voipClient) {
+        voipClient = await mod.makeVoipClient(sock, {
+            ffmpegPath: getFfmpegBin()
+        });
+        attachedSock = sock;
+    } else if (sock && attachedSock !== sock && typeof voipClient.attach === 'function') {
+        await voipClient.attach(sock);
+        attachedSock = sock;
+    }
+    return voipClient;
+}
+
+function getActiveCall() {
+    if (!activeSession || activeSession.ended) return null;
+    const elapsedSec = Math.max(0, Math.floor((Date.now() - activeSession.startedAt) / 1000));
+    return {
+        engine: 'baileys-voip',
+        callId: activeSession.callId,
+        callType: activeSession.callType,
+        mode: activeSession.mode,
+        title: activeSession.currentTrack?.title || 'Media Stream',
+        requestedBy: activeSession.currentTrack?.requestedBy || '',
+        quality: activeSession.currentTrack?.quality || activeSession.mode,
+        connected: Boolean(activeSession.connected),
+        elapsedSec,
+        queue: activeSession.queue.map((q) => ({
+            title: q.title,
+            requestedBy: q.requestedBy,
+            mode: q.mode,
+            quality: q.quality
+        }))
+    };
+}
+
+function cleanupFiles(paths = []) {
+    for (const p of paths) {
+        if (p && typeof p === 'string' && fs.existsSync(p)) {
+            try { fs.unlinkSync(p); } catch (_) {}
+        }
+    }
+}
+
+async function startCall(sock, opts = {}) {
+    const {
+        mode = 'audio',
+        callType = 'private',
+        screenShare = false,
+        target = '',
+        groupJid = '',
+        participants = [],
+        audioSource = '',
+        videoSource = '',
+        title = 'Media Stream',
+        requestedBy = '',
+        quality = '480p',
+        cleanupList = []
+    } = opts;
+
+    const voip = await ensureVoipClient(sock);
+    const isVideo = mode === 'video';
+    const callOpts = {
+        playlist: [audioSource],
+        idleGraceMs: 25000,
+        durationMs: 0,
+        ...(isVideo ? {
+            video: true,
+            screenShare: Boolean(screenShare),
+            videoPlaylist: [videoSource || audioSource]
+        } : {})
+    };
+
+    let callObj = null;
+    if (callType === 'group' && groupJid) {
+        if (Array.isArray(participants) && participants.length > 0) {
+            callOpts.participants = participants;
+        }
+        callObj = await voip.callGroup(groupJid, callOpts);
+    } else {
+        const cleanTarget = String(target || '').replace(/[^0-9]/g, '');
+        if (!cleanTarget) throw new Error('Nomor target panggilan tidak valid.');
+        callObj = await voip.call(cleanTarget, callOpts);
+    }
+
+    const session = {
+        callId: callObj?.id || `bvoip_${Date.now()}`,
+        callObj,
+        callType,
+        mode,
+        connected: false,
+        ended: false,
+        startedAt: Date.now(),
+        currentTrack: { title, requestedBy, mode, quality, cleanupList: [...cleanupList] },
+        queue: []
+    };
+    activeSession = session;
+
+    if (typeof callObj?.on === 'function') {
+        callObj.on('connected', () => {
+            session.connected = true;
+        });
+        callObj.on('trackend', () => {
+            if (session.currentTrack?.cleanupList?.length) {
+                cleanupFiles(session.currentTrack.cleanupList);
+            }
+            if (session.queue.length > 0) {
+                session.currentTrack = session.queue.shift();
+            }
+        });
+        callObj.on('ended', () => {
+            session.ended = true;
+            if (session.currentTrack?.cleanupList?.length) {
+                cleanupFiles(session.currentTrack.cleanupList);
+            }
+            for (const q of session.queue) {
+                if (q.cleanupList?.length) cleanupFiles(q.cleanupList);
+            }
+            session.queue = [];
+            if (activeSession === session) activeSession = null;
+        });
+    }
+
+    return {
+        engine: 'baileys-voip',
+        callId: session.callId,
+        mode,
+        callType,
+        targetCount: participants?.length || 1,
+        senderIncluded: true
+    };
+}
+
+function enqueueTrack({ audioSource, videoSource, title, requestedBy, mode = 'audio', quality = '480p', cleanupList = [] }) {
+    if (!activeSession || activeSession.ended || !activeSession.callObj) {
+        throw new Error('Tidak ada panggilan Baileys VoIP yang aktif.');
+    }
+    if (typeof activeSession.callObj.enqueue === 'function') {
+        activeSession.callObj.enqueue(audioSource);
+    }
+    if (activeSession.mode === 'video' && videoSource && typeof activeSession.callObj.enqueueVideo === 'function') {
+        activeSession.callObj.enqueueVideo(videoSource);
+    }
+    activeSession.queue.push({ title, requestedBy, mode, quality, cleanupList: [...cleanupList] });
+    return {
+        engine: 'baileys-voip',
+        position: activeSession.queue.length,
+        nowPlaying: activeSession.currentTrack?.title || '-'
+    };
+}
+
+async function skipTrack() {
+    if (!activeSession || activeSession.ended || !activeSession.callObj) {
+        return { skipped: false };
+    }
+    const prevTitle = activeSession.currentTrack?.title || 'Lagu';
+    if (activeSession.queue.length === 0) {
+        await stopCall();
+        return { skipped: true, ended: true, prevTitle };
+    }
+    if (typeof activeSession.callObj.skip === 'function') {
+        activeSession.callObj.skip();
+    }
+    if (activeSession.mode === 'video' && typeof activeSession.callObj.skipVideo === 'function') {
+        try { activeSession.callObj.skipVideo(); } catch (_) {}
+    }
+    const next = activeSession.queue[0];
+    return {
+        skipped: true,
+        ended: false,
+        prevTitle,
+        nowPlaying: next?.title || '-',
+        requestedBy: next?.requestedBy || '-',
+        quality: next?.quality || activeSession.mode,
+        queueLength: Math.max(0, activeSession.queue.length - 1)
+    };
+}
+
+async function stopCall() {
+    if (!activeSession || activeSession.ended) {
+        return { stopped: 0 };
+    }
+    const sess = activeSession;
+    sess.ended = true;
+    activeSession = null;
+    try {
+        if (typeof sess.callObj?.end === 'function') {
+            await sess.callObj.end();
+        }
+    } catch (_) {}
+    if (sess.currentTrack?.cleanupList?.length) cleanupFiles(sess.currentTrack.cleanupList);
+    for (const q of sess.queue) {
+        if (q.cleanupList?.length) cleanupFiles(q.cleanupList);
+    }
+    return { stopped: 1 };
+}
+
+async function createCallLink(sock, media = 'video', opts = {}) {
+    if (typeof sock?.createCallLink !== 'function') {
+        throw new Error('Socket tidak mendukung createCallLink.');
+    }
+    const token = await sock.createCallLink(media === 'audio' ? 'audio' : 'video', opts);
+    const prefix = media === 'audio' ? 'https://call.whatsapp.com/voice/' : 'https://call.whatsapp.com/video/';
+    return { token, url: `${prefix}${token}` };
+}
+
+async function rejectCall(sock, callId, callFrom) {
+    if (typeof sock?.rejectCall !== 'function') {
+        throw new Error('Socket tidak mendukung rejectCall.');
+    }
+    return sock.rejectCall(callId, callFrom);
+}
+
+module.exports = {
+    isAvailable,
+    ensureVoipClient,
+    getActiveCall,
+    startCall,
+    enqueueTrack,
+    skipTrack,
+    stopCall,
+    createCallLink,
+    rejectCall
+};
