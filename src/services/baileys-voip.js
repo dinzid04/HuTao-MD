@@ -85,20 +85,71 @@ async function isAvailable() {
     return Boolean(mod && typeof mod.makeVoipClient === 'function');
 }
 
+function buildCompatVoipSocket(sock, elainaMod) {
+    if (!sock) return sock;
+    let sigRepo = sock.signalRepository;
+    if (!sigRepo || typeof sigRepo.decryptMessage !== 'function' || typeof sigRepo.encryptMessage !== 'function') {
+        try {
+            if (typeof elainaMod?.makeLibSignalRepository === 'function' && sock.authState) {
+                sigRepo = elainaMod.makeLibSignalRepository(sock.authState, { trace() {}, debug() {}, info() {}, warn() {}, error() {}, child() { return this; } });
+            }
+        } catch (_) {}
+        if (!sigRepo || typeof sigRepo.decryptMessage !== 'function') {
+            try {
+                const { makeLibSignalRepository } = require('@whiskeysockets/baileys/lib/Signal/libsignal');
+                if (typeof makeLibSignalRepository === 'function' && sock.authState) {
+                    sigRepo = makeLibSignalRepository(sock.authState);
+                }
+            } catch (_) {}
+        }
+    }
+
+    if (sigRepo && !sigRepo.lidMapping) {
+        sigRepo.lidMapping = {
+            getLIDForPN: async (pn) => {
+                const d = String(pn || '').split('@')[0].split(':')[0].replace(/[^0-9]/g, '');
+                if (d && global.phoneToLidMap?.[d]) return `${global.phoneToLidMap[d]}@lid`;
+                return null;
+            },
+            getPNForLID: async (lid) => {
+                const d = String(lid || '').split('@')[0].split(':')[0].replace(/[^0-9]/g, '');
+                if (d && global.lidMap?.[d]) return `${global.lidMap[d]}@s.whatsapp.net`;
+                return null;
+            },
+            storeLIDPNMappings: async () => {}
+        };
+    }
+
+    return new Proxy(sock, {
+        get(target, prop, receiver) {
+            if (prop === 'signalRepository' && sigRepo) return sigRepo;
+            const val = Reflect.get(target, prop, receiver);
+            return typeof val === 'function' ? val.bind(target) : val;
+        }
+    });
+}
+
 async function ensureVoipClient(sock) {
     if (!process.env.CALL_DISABLE_IPV6) process.env.CALL_DISABLE_IPV6 = '1';
     const mod = await loadVoipExport();
     if (!mod || typeof mod.makeVoipClient !== 'function') {
         throw new Error('Modul Baileys VoIP (makeVoipClient) belum tersedia.');
     }
+    const compatSock = buildCompatVoipSocket(sock, mod);
+    const voipLogger = (...args) => {
+        const tag = String(args[0] || '');
+        if (/ERROR|WARNING|CALL STATE|START GROUP CALL|AUDIO|FAILED/i.test(tag)) {
+            console.log('[Baileys-VoIP]', ...args);
+        }
+    };
     if (!voipClient) {
-        voipClient = await mod.makeVoipClient(sock, {
+        voipClient = await mod.makeVoipClient(compatSock, {
             ffmpegPath: getFfmpegBin(),
-            debug: process.env.VOIP_DEBUG === '1'
+            logger: voipLogger
         });
         attachedSock = sock;
     } else if (sock && attachedSock !== sock && typeof voipClient.attach === 'function') {
-        await voipClient.attach(sock);
+        await voipClient.attach(compatSock);
         attachedSock = sock;
     }
     return voipClient;
