@@ -1,17 +1,16 @@
 {
-  "version": "1.9.1",
-  "updatedAt": "2026-12-06",
-  "summary": "Fix Infinite npm install Loop, ESM Startup Error, Baileys VoIP Group Call & IPv6 ICE Hang, & Dynamic Per-Command Nested Menu (.setmenu 9)",
+  "version": "1.9.2",
+  "updatedAt": "2026-12-09",
+  "summary": "Fix .menu/.allmenu Silent Drop (Style 9 max 10 buttons & compact payload) & Restore MeowCaller as Default PlayCall/CallGrup Engine",
   "added": [
-    "Style Menu 9 (.setmenu 9) kini dinamis menampilkan seluruh command per kategori langsung di dalam popup single_select bertingkat tanpa perlu kirim ulang sub-menu",
-    "Auto-detect folder node_modules untuk paket ESM-only agar tidak memicu npm install berulang saat startup"
+    "Pengelompokan 8 kategori utama Nested SmallCaps di .setmenu 9 agar total button <= 10 sesuai batas aman WhatsApp"
   ],
   "fixed": [
-    "Fix panel restart/re-install berulang akibat require.resolve() pada paket ESM-only (@rexxhayanasi/elaina-baileys) di package.json prestart & index.js",
-    "Fix error instalasi 'Cannot use import statement outside a module' dengan memindahkan paket VoIP ESM ke optionalDependencies",
-    "Fix Baileys VoIP .callgrup agar langsung membaca metadata LID grup (tidak lagi mengirim PN-only participants) & set CALL_DISABLE_IPV6=1 untuk mencegah status 'Menghubungkan' nyangkut di Docker/Pterodactyl"
+    "Fix .menu dan .allmenu yang hanya mengirim audio/reaction tanpa isi menu (karena Style 9 sebelumnya mengirim 24 button melebihi batas silent-drop WhatsApp)",
+    "Fix .allmenu pada Style 9 dengan memisahkan daftar panjang ke halaman lanjutan agar kartu interaktif tidak didrop",
+    "Fix .playcall & .callgrup stuck 'Menghubungkan' dengan mengembalikan MeowCaller Bridge sebagai engine default yang stabil (Baileys VoIP menjadi opsional)"
   ],
   "changed": [
-    "Instalasi paket VoIP opsional (@rexxhayanasi/elaina-baileys & @roamhq/wrtc) dijalankan maksimal 1x per proses agar bebas loop"
+    "Menghapus auto-install Baileys VoIP saat startup di bot.js agar boot panel lebih cepat dan hemat RAM"
   ]
 }

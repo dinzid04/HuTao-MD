@@ -1529,9 +1529,6 @@ function isWsConnecting(sock) {
         if (typeof genWaMsg === 'function') sock.generateWAMessageFromContent = genWaMsg;
     }
     global.socket = sock;
-    try {
-        require('../services/baileys-voip').ensureVoipPackageInstalled().catch(() => {});
-    } catch (_) {}
 
     startSchedulers(database);
 

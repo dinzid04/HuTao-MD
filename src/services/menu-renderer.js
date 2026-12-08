@@ -1238,23 +1238,6 @@ async function sendStyledMenu({
             const ownerNumber = String(identity.owner || global.owner || '').replace(/[^0-9]/g, '');
             const ownerSite = String(global.website || global.ownerBlog || 'https://nimedinz.my.id').trim();
 
-            const CAT_EMOJI = {
-                owner: '👑', ai: '🤖', maker: '🎨', downloader: '📥', group: '👥',
-                tools: '🛠️', call: '📞', sticker: '🖼️', search: '🔍', game: '🎯',
-                rpg: '🗡️', nokos: '📱', cpanel: '🖥️', store: '🏪', digiflazz: '⚡',
-                channel: '📢', audio: '🎧', fun: '🎲', anime: '🍥', stalk: '🕵️',
-                islami: '🕌', primbon: '🔮', setup: '⚙️', jadibot: '🔗', broadcast: '📣',
-                clan: '⚔️', ephoto: '✨', extras: '🌟', ppob: '🛒', roleplay: '🎭',
-                am: '🎬', vercel: '▲', obfuscator: '🔐', inspector: '🪪', richgame: '🎮'
-            };
-
-            const PRIORITY_CATS = [
-                'owner', 'ai', 'maker', 'downloader', 'sticker', 'tools', 'group',
-                'call', 'search', 'game', 'rpg', 'nokos', 'cpanel', 'store',
-                'digiflazz', 'channel', 'audio', 'fun', 'anime', 'stalk',
-                'islami', 'primbon', 'setup', 'jadibot'
-            ];
-
             const catCmdMap = new Map();
             for (const entry of (getLoadedPlugins() || [])) {
                 const cat = String(entry.category || entry.folder || 'tools').toLowerCase();
@@ -1278,17 +1261,16 @@ async function sendStyledMenu({
                 }
             }
 
-            const sortedCats = [...catCmdMap.keys()]
-                .filter((c) => catCmdMap.get(c).size > 0)
-                .sort((a, b) => {
-                    const ia = PRIORITY_CATS.indexOf(a);
-                    const ib = PRIORITY_CATS.indexOf(b);
-                    if (ia !== -1 && ib !== -1) return ia - ib;
-                    if (ia !== -1) return -1;
-                    if (ib !== -1) return 1;
-                    return a.localeCompare(b);
-                })
-                .slice(0, 22);
+            const GROUP_DEFS = [
+                { emoji: '👑', title: 'Owner & Setup', cats: ['owner', 'setup', 'jadibot'] },
+                { emoji: '🤖', title: 'AI & Search', cats: ['ai', 'search', 'stalk'] },
+                { emoji: '🎵', title: 'Download & Call', cats: ['downloader', 'call', 'audio'] },
+                { emoji: '🎨', title: 'Maker & Stiker', cats: ['maker', 'sticker', 'ephoto'] },
+                { emoji: '🛠️', title: 'Tools & Grup', cats: ['tools', 'group', 'channel'] },
+                { emoji: '🛒', title: 'Store & Panel', cats: ['nokos', 'cpanel', 'store', 'digiflazz'] },
+                { emoji: '🎮', title: 'Game, RPG & Fun', cats: ['game', 'rpg', 'fun', 'anime'] },
+                { emoji: '🕌', title: 'Islami & Primbon', cats: ['islami', 'primbon', 'roleplay'] }
+            ];
 
             const nestedButtons = [
                 {
@@ -1309,26 +1291,28 @@ async function sendStyledMenu({
                 }
             ];
 
-            for (const cat of sortedCats) {
-                const cmdList = [...catCmdMap.get(cat)].sort((a, b) => a.localeCompare(b));
-                const emoji = CAT_EMOJI[cat] || '📁';
-                const label = CATEGORY_LABELS[cat] || `Menu ${cat.charAt(0).toUpperCase() + cat.slice(1)}`;
+            for (const grp of GROUP_DEFS) {
                 const sections = [];
-                for (let i = 0; i < cmdList.length; i += 10) {
-                    const chunk = cmdList.slice(i, i + 10);
+                let totalCount = 0;
+                for (const cat of grp.cats) {
+                    const set = catCmdMap.get(cat);
+                    if (!set || set.size === 0) continue;
+                    const cmdList = [...set].sort((a, b) => a.localeCompare(b)).slice(0, 12);
+                    totalCount += cmdList.length;
+                    const label = CATEGORY_LABELS[cat] || `Menu ${cat.charAt(0).toUpperCase() + cat.slice(1)}`;
                     sections.push({
-                        title: toSmallCaps(`${label} (${i + 1}–${i + chunk.length})`),
-                        rows: chunk.map((cmd) => ({
+                        title: toSmallCaps(label),
+                        rows: cmdList.map((cmd) => ({
                             title: `${activePrefix}${toSmallCaps(cmd)}`,
-                            description: toSmallCaps(`Jalankan perintah ${activePrefix}${cmd}`),
                             id: prefixCmd(cmd, activePrefix)
                         }))
                     });
                 }
+                if (sections.length === 0) continue;
                 nestedButtons.push({
                     name: 'single_select',
                     buttonParamsJson: JSON.stringify({
-                        title: `${emoji} ${toSmallCaps(label)} (${cmdList.length})`,
+                        title: `${grp.emoji} ${toSmallCaps(grp.title)} (${totalCount})`,
                         sections
                     })
                 });
@@ -1344,6 +1328,16 @@ async function sendStyledMenu({
             const dividerIndices = [];
             for (let d = 1; d < nestedButtons.length; d++) dividerIndices.push(d);
 
+            let cardBodyText = cleanCaption;
+            let extraToSend = [...extraPages];
+            if (isAllMenu && cardBodyText.length > 950) {
+                extraToSend = [cardBodyText, ...extraPages];
+                cardBodyText =
+                    `\`📚 ${toSmallCaps(botname || 'HuTao - MD')} • ${toSmallCaps('All Menu')}\`\n` +
+                    `> ◦ *${toSmallCaps('Total Fitur')}:* ${totalFitur}\n` +
+                    `> ◦ *${toSmallCaps('Daftar lengkap dikirim di bawah / pilih lewat tombol kategori!')}*`;
+            }
+
             const nestedMsg = generateWAMessageFromContent(
                 m.chat,
                 {
@@ -1355,7 +1349,7 @@ async function sendStyledMenu({
                                     hasMediaAttachment: Boolean(headerMedia?.imageMessage),
                                     ...(headerMedia?.imageMessage ? { imageMessage: headerMedia.imageMessage } : {})
                                 },
-                                body: { text: cleanCaption },
+                                body: { text: cardBodyText },
                                 footer: { text: `© ${botFooterSmallCaps}` },
                                 nativeFlowMessage: {
                                     messageParamsJson: JSON.stringify({
@@ -1378,7 +1372,7 @@ async function sendStyledMenu({
 
             const relayedNested = await withMenuTimeout(Dinz.relayMessage(m.chat, nestedMsg.message, { messageId: nestedMsg.key.id, AI: false }), 22000, 'relayNested');
             if (!relayedNested) throw new Error('relayNested returned empty result');
-            if (isAllMenu) await sendExtraMenuPages(Dinz, m, extraPages);
+            if (isAllMenu && extraToSend.length) await sendExtraMenuPages(Dinz, m, extraToSend);
             return;
         }
     } catch (err) {

@@ -99,7 +99,7 @@ module.exports = {
             return Reply(`❌ Mode *Group Call* hanya bisa dipakai di dalam *grup WhatsApp* (atau tag minimal 2 orang).\nContoh di grup: ${toMono(`${pfx}callgrup audio clear alan walker`)}`);
         }
 
-        const voipReady = await baileysVoip.isAvailable().catch(() => false);
+        const voipReady = global.useBaileysVoip === true && await baileysVoip.isAvailable().catch(() => false);
         if (voipReady) {
             await Dinz.sendMessage(m.chat, { react: { text: '⏳', key: m.key } }).catch(() => {});
             let voipMedia = null;
