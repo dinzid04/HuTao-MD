@@ -79,6 +79,7 @@ function getPluginRoleBadge(entry) {
     if (entry?.isOwner) return ' 🅞';
     if (entry?.isPremium) return ' 🅟';
     if (entry?.isAdmin) return ' 🅐';
+    if (!entry?.filePath || !/\.(js|cjs)$/i.test(entry.filePath)) return '';
     try {
         const plugin = require(entry.filePath);
         if (plugin?.isOwner) return ' 🅞';
