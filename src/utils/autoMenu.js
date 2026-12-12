@@ -1,4 +1,7 @@
-const { getLoadedPlugins } = require('../core/plugins');
+function getLoadedPluginsSafe() {
+    const pluginsMod = require('../core/plugins');
+    return typeof pluginsMod.getLoadedPlugins === 'function' ? pluginsMod.getLoadedPlugins() : [];
+}
 
 const CATEGORY_LABELS = {
     ai: 'Menu AI',
@@ -86,7 +89,7 @@ function getPluginRoleBadge(entry) {
 }
 
 function generateAllMenus() {
-    const plugins = getLoadedPlugins();
+    const plugins = getLoadedPluginsSafe();
     const categoryMap = new Map();
 
     for (const entry of plugins) {
@@ -171,7 +174,7 @@ function generateAllMenus() {
 }
 
 function generateCategoryMenu(category) {
-    const plugins = getLoadedPlugins();
+    const plugins = getLoadedPluginsSafe();
     const commands = [];
     for (const entry of plugins) {
         if ((entry.folder || entry.category) === category) {
