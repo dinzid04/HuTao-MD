@@ -60,8 +60,8 @@ const CREDIT_NOTE = 'DinzID';
 const SOURCE_URL = 'https://cdn.dinzid.my.id';
 const OPUS_MIME = 'audio/webm;codecs=opus';
 const OPUS_BITRATE = '24k';
-const MAX_AUDIO_B64 = 880000;
-const BOT_JID = '867051314767696@bot';
+const MAX_AUDIO_B64 = 660000;
+const MAX_WIRE_BYTES = 820 * 1024;
 const CARD_TITLE = '🎧 Now Playing';
 const SPOTIDOWN_ENDPOINT = 'https://spotidown.org/wp-json/test-spotify-downloader/v1/download';
 const MAX_AUDIO_BYTES = 50 * 1024 * 1024;
@@ -73,13 +73,6 @@ try {
     sharpMod = require('sharp');
 } catch {
     sharpMod = null;
-}
-
-let richMessageSvc: any = null;
-try {
-    richMessageSvc = require('../../services/rich-message');
-} catch {
-    richMessageSvc = null;
 }
 
 function resolveFfmpegBin(): string {
@@ -945,7 +938,7 @@ async function fetchThumb(url: string | null): Promise<Buffer | null> {
         const { data } = await axios.get(url, { responseType: 'arraybuffer', timeout: 8000 });
         const raw = Buffer.from(data);
         if (sharpMod) {
-            return await sharpMod(raw).resize(300, 300, { fit: 'cover' }).jpeg({ quality: 75 }).toBuffer();
+            return await sharpMod(raw).resize(220, 220, { fit: 'cover' }).jpeg({ quality: 68 }).toBuffer();
         }
         return raw;
     } catch {
@@ -1013,103 +1006,33 @@ const richSection = (html: string) => ({
     }
 });
 
-async function relayRich(sock: any, jid: string, html: string, m: any): Promise<void> {
-    const messageId = crypto.randomUUID();
-    const unifiedData = JSON.stringify({ response_id: messageId, sections: [richSection(html)] });
-    const content = {
-        messageContextInfo: {
-            deviceListMetadata: {},
-            deviceListMetadataVersion: 2,
-            botMetadata: { messageDisclaimerText: '', botResponseId: messageId }
-        },
-        botForwardedMessage: {
-            message: {
-                richResponseMessage: {
-                    messageType: 1,
-                    submessages: [{ messageType: 2, messageText: CARD_TITLE }],
-                    unifiedResponse: { data: Buffer.from(unifiedData).toString('base64') },
-                    contextInfo: {
-                        forwardingScore: 1,
-                        isForwarded: true,
-                        forwardedAiBotMessageInfo: { botJid: BOT_JID },
-                        forwardOrigin: 4,
-                        ...(m?.key?.id
-                            ? {
-                                stanzaId: m.key.id,
-                                participant: m.key.participant || m.key.remoteJid,
-                                quotedMessage: m.message
-                            }
-                            : {})
-                    }
-                }
-            }
-        }
-    };
-    await sock.relayMessage(jid, content, { messageId });
-    await sock.relayMessage(
-        jid,
-        {
-            protocolMessage: {
-                key: { remoteJid: jid, fromMe: true, id: messageId },
-                type: 14,
-                editedMessage: content,
-                timestampMs: Date.now()
-            }
-        },
-        { additionalAttributes: { edit: '1' } }
-    );
+function estimateUnifiedWireBytes(html: string): number {
+    const escaped = JSON.stringify({
+        response_id: '00000000-0000-0000-0000-000000000000',
+        sections: [richSection(html)]
+    }).replace(/[\u007f-\uffff]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+    return Buffer.byteLength(escaped, 'utf8');
 }
 
 async function sendRichHtml(sock: any, jid: string, m: any, html: string): Promise<void> {
-    try {
-        if (richMessageSvc && typeof richMessageSvc.sendRichHtml === 'function') {
-            await richMessageSvc.sendRichHtml(sock, m, {
-                title: CARD_TITLE,
-                htmlPayload: html,
-                trustedSources: [],
-                bypassDownload: true
-            });
-            return;
-        }
-    } catch {}
-
-    let sent: any = null;
-    try {
-        if (typeof sock.sendAIRich === 'function') {
-            sent = await sock.sendAIRich(jid, (r: any) => r.addText('🎵 Menyiapkan lagu…'), {
-                quoted: m,
-                bypassDownload: true
-            });
-            if (!sent || !sent.key || !sent.key.id) sent = null;
-        }
-    } catch {
-        sent = null;
+    const AIRichCtor = sock?.builders?.AIRich || sock?.AIRich;
+    if (typeof sock?.sendAIRich !== 'function' || typeof AIRichCtor !== 'function') {
+        throw new Error('Baileys belum mendukung native AIRich / sendAIRich.');
     }
 
-    try {
-        if (sent && sock.builders?.AIRich) {
-            const rich = new sock.builders.AIRich(sock);
-            rich.setTitle(CARD_TITLE);
-            rich.addSection(richSection(html));
-            await rich.sendEdit(jid, sent.key.id);
-            return;
-        }
-        if (typeof sock.sendAIRich === 'function') {
-            await sock.sendAIRich(
-                jid,
-                (r: any) => {
-                    r.setTitle(CARD_TITLE);
-                    r.addSection(richSection(html));
-                },
-                { quoted: m }
-            );
-            return;
-        }
-        await relayRich(sock, jid, html, m);
-    } catch (e: any) {
-        console.error('[splay] sendAIRich gagal, pakai relay:', e?.message || e);
-        await relayRich(sock, jid, html, m);
+    const sent = await sock.sendAIRich(
+        jid,
+        (r: any) => r.addText('🎵 Menyiapkan lagu…'),
+        { quoted: m, bypassDownload: true }
+    );
+    if (!sent?.key?.id) {
+        throw new Error('Gagal mengirim pesan awal AIRich.');
     }
+
+    const rich = new AIRichCtor(sock, { unsupportedTypeAlert: false });
+    rich.setTitle(CARD_TITLE);
+    rich.addSection(richSection(html));
+    await rich.sendEdit(jid, sent.key.id);
 }
 
 const escHtml = (s = ''): string =>
@@ -1534,6 +1457,7 @@ function smooth(){
   if(playing)phase-=dt*4.5;
 }
 function tick(){
+  if(document.hidden){rafId=0;return}
   var p=pos();
   $('ct').textContent=fmt(dragging?dragT:p);
   smooth();
@@ -1545,9 +1469,22 @@ function tick(){
     if(playing){if(nodes.gain)nodes.gain.gain.setTargetAtTime(0,ctx.currentTime,.4);setTimeout(function(){pause();applyVol()},1500)}
   }
   drawWave(playing);
-  requestAnimationFrame(tick);
+  rafId=requestAnimationFrame(tick);
 }
-tick();setUI();
+var rafId=0;
+function startTick(){if(!rafId&&!document.hidden){lt=performance.now();rafId=requestAnimationFrame(tick)}}
+document.addEventListener('visibilitychange',function(){if(!document.hidden)startTick();else if(rafId){cancelAnimationFrame(rafId);rafId=0}});
+function reportSize(){
+  try{
+    if(window.AndroidBridge&&typeof window.AndroidBridge.updateSize==='function'){
+      var h=Math.max(540,Math.min(920,Math.ceil(pl.scrollHeight+12)));
+      window.AndroidBridge.updateSize(h);
+    }
+  }catch(e){}
+}
+setTimeout(reportSize,60);setTimeout(reportSize,280);
+if(typeof ResizeObserver==='function'){try{new ResizeObserver(reportSize).observe(pl)}catch(e){}}
+startTick();setUI();
 })();
 <\/script>`;
 }
@@ -1575,42 +1512,48 @@ async function processPlayHtml(
             fetchSongLyrics(cleanTitle, cleanArtist, durationSec)
         ]);
 
-        let audioDataUri = '';
-        let usedBitrate = OPUS_BITRATE;
-        if (rawAudio && rawAudio.length > 0) {
-            const dur = Math.min(270, durationSec || 180);
-            const budgetBytes = Math.floor((MAX_AUDIO_B64 * 3) / 4) - 4000;
-            let kbps = Math.max(8, Math.min(24, Math.floor(((budgetBytes * 8) / dur / 1000) * 0.97)));
-            for (let attempt = 0; attempt < 6; attempt++) {
-                const compressed = await compressOpusJernih(rawAudio, `${kbps}k`, durationSec);
-                usedBitrate = `${kbps}k`;
-                audioDataUri = `data:${OPUS_MIME};base64,${compressed.toString('base64')}`;
-                if (audioDataUri.length <= MAX_AUDIO_B64) break;
-                if (kbps <= 8) break;
-                kbps = Math.max(
-                    8,
-                    Math.min(kbps - 1, Math.floor(kbps * Math.pow(MAX_AUDIO_B64 / audioDataUri.length, 0.35)))
-                );
-            }
-            if (audioDataUri.length > MAX_AUDIO_B64) {
-                throw new Error('Lagu terlalu panjang untuk dikirim sebagai player.');
-            }
+        if (!rawAudio || rawAudio.length < 10000 || !sniffAudio(rawAudio)) {
+            throw new Error('File audio Spotify kosong atau tidak valid.');
         }
 
+        let audioDataUri = '';
+        let usedBitrate = OPUS_BITRATE;
+        const dur = Math.min(270, durationSec || 180);
+        const budgetBytes = Math.floor((MAX_AUDIO_B64 * 3) / 4) - 4000;
+        let kbps = Math.max(8, Math.min(24, Math.floor(((budgetBytes * 8) / dur / 1000) * 0.92)));
         const accent = await accentFrom(thumb);
-        const html = buildPlayerHtml(
-            { title: cleanTitle, artist: cleanArtist },
-            {
-                thumb: toDataUri(thumb),
-                audioDataUri,
-                totalSec: durationSec,
-                accent,
-                info: { source: 'Spotify' },
-                bitrate: usedBitrate,
-                lyrics
-            }
-        );
+        const thumbUri = toDataUri(thumb);
+        let html = '';
+        let wireBytes = 0;
 
+        for (let attempt = 0; attempt < 6; attempt++) {
+            const compressed = await compressOpusJernih(rawAudio, `${kbps}k`, durationSec);
+            usedBitrate = `${kbps}k`;
+            audioDataUri = `data:${OPUS_MIME};base64,${compressed.toString('base64')}`;
+            html = buildPlayerHtml(
+                { title: cleanTitle, artist: cleanArtist },
+                {
+                    thumb: thumbUri,
+                    audioDataUri,
+                    totalSec: durationSec,
+                    accent,
+                    info: { source: 'Spotify' },
+                    bitrate: usedBitrate,
+                    lyrics
+                }
+            );
+            wireBytes = estimateUnifiedWireBytes(html);
+            if (audioDataUri.length <= MAX_AUDIO_B64 && wireBytes <= MAX_WIRE_BYTES) break;
+            if (kbps <= 8) break;
+            const ratio = Math.min(MAX_AUDIO_B64 / Math.max(1, audioDataUri.length), MAX_WIRE_BYTES / Math.max(1, wireBytes));
+            kbps = Math.max(8, Math.min(kbps - 2, Math.floor(kbps * Math.pow(ratio, 0.7))));
+        }
+
+        if (!audioDataUri || wireBytes > 940 * 1024) {
+            throw new Error(`Lagu terlalu panjang untuk kartu player AIRich (${Math.round(wireBytes / 1024)}KB).`);
+        }
+
+        console.log(`[splay] Sending AIRich: "${cleanTitle}" | dur=${durationSec}s | bitrate=${usedBitrate} | audioB64=${audioDataUri.length} | wireKB=${Math.round(wireBytes / 1024)}KB`);
         await react('▶️');
         await sendRichHtml(sock, jid, m, html);
         await react('✅');

@@ -1,28 +1,18 @@
 {
-  "version": "2.0.0",
+  "version": "2.0.1",
   "updatedAt": "2026-12-12",
-  "summary": "Mega Audit & Feature Pack v2.0.0: TypeScript .splay Spotify AIRich Player, .autoanya NoteGPT WASM + LensApp Vision, .setallmenu 2 CoT, .tiktoksticker, .label, .virustotal, .createadmin, Panel Console Bridge, & Critical Fixes",
+  "summary": "Upgrade hutao-baileys v8.8.0 (WAProto MemberLabel.showAdminBadge, Native AIRich/sendAIRich & updateMemberLabel) + Fix .splay AIRich HTML Player & .label --admin",
   "added": [
-    "Plugin TypeScript native (.ts in-process loader) dengan fitur baru .splay (Spotify Web Player Search + LRCLIB Synced Lyrics + Opus WebM + AIRich HTML Player UI)",
-    "Fitur .setallmenu 1 (Default) & .setallmenu 2 (AIRich 'Mikir' CoT animasi langkah berpikir bertahap + sendRichEdit + filter .allmenu <kategori>)",
-    "Fitur .autoanya on/off (Anya Forger Auto-AI berbasis NoteGPT WASM Signer + LensApp Image Vision) serta integrasi NoteGPT+LensApp fallback ke .autoai",
-    "Fitur .tiktoksticker / .ttstiker untuk mengambil stiker komentar TikTok & mengirimkannya menjadi 1 Sticker Pack",
-    "Fitur .label <teks> [--admin] | hapus untuk mengganti tag/member label bot di grup (GROUP_MEMBER_LABEL_CHANGE type 30)",
-    "Fitur .virustotal / .vt / .cekvirus + .setvtkey untuk scan URL & file berbahaya lewat VirusTotal API v3",
-    "Fitur .createadmin / .cadp / .cadpv1..v3 untuk membuat akun Admin Pterodactyl (root_admin: true) dengan pengiriman kredensial aman ke DM",
-    "Panel Console Live Command & Debug Bridge di src/core/bot.js agar perintah seperti .menu, .ping, atau wa <jid> .cmd bisa dijalankan langsung dari console Pterodactyl"
+    "Upgrade repo dinzid04/hutao-baileys v8.8.0: field showAdminBadge (tag 3) di WAProto.MemberLabel, originalRecipientMetadata (tag 5) di AIRichResponseMessage, sock.sendAIRich, sock.builders.AIRich, sock.updateMemberLabel, & AIRich.addHtml",
+    "Auto-height AndroidBridge.updateSize & visibilitychange pause pada kartu player .splay agar tampilan WebView di WhatsApp Android terbuka penuh dan hemat baterai"
   ],
   "fixed": [
-    "Fix WhatsApp Business sering auto-logout tiap beberapa jam (stop hapus file ./session di cleanupDiskSpace, matikan pergantian Android spoof mendadak, dan beri grace 1x reconnect pada 401)",
-    "Fix autoreadsw & autoreactsw tidak berjalan pada status WhatsApp (filter protocolMessage/reactionMessage + normalisasi statusJidList + readMessages sebelum react)",
-    "Fix .saudio memperpanjang durasi video stiker animasi hingga 60 detik (default 30s) dan audio hingga 180 detik (default 45s) dengan kompresi WebP adaptif",
-    "Fix .stiker gagal dengan error ENOTFOUND mmg.whatsapp.netundefined (validasi url/directPath + pemulihan pesan via store.loadMessage)",
-    "Fix .chvn, .kirimch, .idch, .stalkch crash Unexpected token JSON dari newsletterMetadata (safeNewsletterMetadata ekstraktor JID @newsletter)",
-    "Fix .callpair gagal websocket disconnected before info query (update whatsmeow@latest, tunggu koneksi stabil 8s, auto-rebuild & retry)",
-    "Sembunyikan balasan teks 'Keamanan AI Aktif' dari prompt-injection guard sambil tetap memblokir penyalahgunaan secara diam-diam"
+    "Fix .label <teks> --admin gagal dengan error 'Proto Baileys belum mendukung field showAdminBadge'",
+    "Fix bug socket binding di hutao-baileys (Button/ButtonV2/Carousel/AIRich sebelumnya menerima inner newsletterSocket tanpa relayMessage)",
+    "Fix .splay yang hanya menampilkan teks '🎧 Now Playing' tanpa kartu player HTML & audio (menghapus wrapper rich-message.js yang menyisipkan submessages/cert stale, memakai native sendAIRich + sendEdit, serta menjaga wire size aman <= 820 KB di bawah batas 1024 KB WhatsApp)",
+    "Fix circular require pada src/utils/autoMenu.js saat boot"
   ],
   "changed": [
-    "Mengganti src/plugins/downloader/splay.js menjadi src/plugins/downloader/splay.ts (TypeScript) dengan eksekusi in-process via typescript compiler",
-    "Memisahkan .setallmenu dari .setmenu agar style menu utama dan style allmenu CoT dapat diatur independen"
+    "Menghapus fallback rich-message/relay manual pada .splay agar langsung memakai native AIRich hutao-baileys v8.8.0"
   ]
 }
