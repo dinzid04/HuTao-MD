@@ -1,6 +1,6 @@
 {
   "name": "hutao-md",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "HuTao - MD Multi-Device WhatsApp Bot",
   "main": "index.js",
   "type": "commonjs",

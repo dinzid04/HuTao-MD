@@ -1,7 +1,7 @@
 {
-  "version": "2.0.1",
+  "version": "2.0.2",
   "updatedAt": "2026-12-12",
-  "summary": "Upgrade hutao-baileys v8.8.0 (WAProto MemberLabel.showAdminBadge, Native AIRich/sendAIRich & updateMemberLabel) + Fix .splay AIRich HTML Player & .label --admin",
+  "summary": "Fix WhatsApp Android 2.26.x AIRich Masking (prop 27635) di hutao-baileys v8.8.1 + Single-Bubble .splay HTML Player",
   "added": [
     "Upgrade repo dinzid04/hutao-baileys v8.8.0: field showAdminBadge (tag 3) di WAProto.MemberLabel, originalRecipientMetadata (tag 5) di AIRichResponseMessage, sock.sendAIRich, sock.builders.AIRich, sock.updateMemberLabel, & AIRich.addHtml",
     "Auto-height AndroidBridge.updateSize & visibilitychange pause pada kartu player .splay agar tampilan WebView di WhatsApp Android terbuka penuh dan hemat baterai"

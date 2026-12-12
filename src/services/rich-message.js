@@ -257,21 +257,19 @@ async function relayRichContent(Dinz, jid, rawMessageObj, { bypassDownload = tru
             const editBuilt = baileys.generateWAMessageFromContent(
                 jid,
                 {
-                    botForwardedMessage: {
-                        message: {
-                            protocolMessage: {
-                                key: { remoteJid: jid, fromMe: true, id: msgId },
-                                type: 14,
-                                editedMessage: msgToSend
-                            }
-                        }
+                    protocolMessage: {
+                        key: { remoteJid: jid, fromMe: true, id: msgId },
+                        type: 14,
+                        editedMessage: msgToSend,
+                        timestampMs: Date.now()
                     }
                 },
                 { messageId: editId, userJid: Dinz.user?.id }
             );
             if (editBuilt?.message) {
                 await Dinz.relayMessage(jid, editBuilt.message, {
-                    messageId: editBuilt.key?.id || editId
+                    messageId: editBuilt.key?.id || editId,
+                    additionalAttributes: { edit: '1' }
                 });
             }
         } catch (editErr) {
@@ -282,11 +280,12 @@ async function relayRichContent(Dinz, jid, rawMessageObj, { bypassDownload = tru
     return { key: { remoteJid: jid, fromMe: true, id: msgId }, message: msgToSend };
 }
 
-function buildHtmlRichPayload({ htmlPayload, title, trustedSources = ['nox.dev'], certChain }) {
+function buildHtmlRichPayload({ htmlPayload, title, trustedSources = ['nox.dev'] }) {
     const responseData = {
         response_id: crypto.randomUUID(),
         sections: [
             {
+                __typename: 'GenAIUnifiedResponseSection',
                 view_model: {
                     primitive: {
                         __typename: 'GenAIaeacdsnwHtmlPrimitive',
@@ -300,39 +299,21 @@ function buildHtmlRichPayload({ htmlPayload, title, trustedSources = ['nox.dev']
     };
 
     const dataBase64 = Buffer.from(stringifyEscaped(responseData)).toString('base64');
-    const verificationMetadata = Array.isArray(certChain) && certChain.length > 0
-        ? {
-            proofs: [
-                {
-                    version: 1,
-                    useCase: 1,
-                    signature: DEFAULT_SIGNATURE,
-                    certificateChain: certChain
-                }
-            ]
-        }
-        : buildFallbackVerification();
 
     return {
         messageContextInfo: {
             deviceListMetadata: {},
             deviceListMetadataVersion: 2,
             botMetadata: {
-                messageDisclaimerText: '',
-                botResponseId: crypto.randomUUID(),
-                verificationMetadata
+                messageDisclaimerText: title || '',
+                botResponseId: crypto.randomUUID()
             }
         },
         botForwardedMessage: {
             message: {
                 richResponseMessage: {
                     messageType: 1,
-                    submessages: [
-                        {
-                            messageType: 2,
-                            messageText: title || `${global.botname || 'HuTao - MD'} Rich Game`
-                        }
-                    ],
+                    submessages: [],
                     unifiedResponse: { data: dataBase64 },
                     contextInfo: {
                         forwardingScore: 1,

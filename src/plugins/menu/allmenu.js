@@ -113,7 +113,6 @@ function buildRichPayload(Dinz, { title, inProgress, markdown, steps }) {
             deviceListMetadataVersion: 2,
             messageSecret: crypto.randomBytes(32),
             botMetadata: {
-                verificationMetadata: getVerificationMetadata(Dinz),
                 botResponseId: crypto.randomUUID()
             },
             limitSharingV2: {
@@ -152,18 +151,15 @@ async function sendRichEdit(Dinz, jid, id, editedMessage, userJid) {
     const edit = baileys.generateWAMessageFromContent(
         jid,
         {
-            botForwardedMessage: {
-                message: {
-                    protocolMessage: {
-                        key: {
-                            remoteJid: jid,
-                            fromMe: true,
-                            id
-                        },
-                        type: 14,
-                        editedMessage
-                    }
-                }
+            protocolMessage: {
+                key: {
+                    remoteJid: jid,
+                    fromMe: true,
+                    id
+                },
+                type: 14,
+                editedMessage,
+                timestampMs: Date.now()
             }
         },
         {
@@ -171,7 +167,10 @@ async function sendRichEdit(Dinz, jid, id, editedMessage, userJid) {
             messageId: makeMessageId()
         }
     );
-    await Dinz.relayMessage(jid, edit.message, { messageId: edit.key.id });
+    await Dinz.relayMessage(jid, edit.message, {
+        messageId: edit.key.id,
+        additionalAttributes: { edit: '1' }
+    });
 }
 
 function collectCategoryData(pluginLoader, prefix) {

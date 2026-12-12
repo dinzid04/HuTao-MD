@@ -996,6 +996,7 @@ function compressOpusJernih(inputBuffer: Buffer, bitrate = OPUS_BITRATE, totalDu
 }
 
 const richSection = (html: string) => ({
+    __typename: 'GenAIUnifiedResponseSection',
     view_model: {
         __typename: 'GenAISingleLayoutViewModel',
         primitive: {
@@ -1016,23 +1017,18 @@ function estimateUnifiedWireBytes(html: string): number {
 
 async function sendRichHtml(sock: any, jid: string, m: any, html: string): Promise<void> {
     const AIRichCtor = sock?.builders?.AIRich || sock?.AIRich;
-    if (typeof sock?.sendAIRich !== 'function' || typeof AIRichCtor !== 'function') {
-        throw new Error('Baileys belum mendukung native AIRich / sendAIRich.');
-    }
-
-    const sent = await sock.sendAIRich(
-        jid,
-        (r: any) => r.addText('🎵 Menyiapkan lagu…'),
-        { quoted: m, bypassDownload: true }
-    );
-    if (!sent?.key?.id) {
-        throw new Error('Gagal mengirim pesan awal AIRich.');
+    if (typeof AIRichCtor !== 'function') {
+        throw new Error('Baileys belum mendukung native AIRich.');
     }
 
     const rich = new AIRichCtor(sock, { unsupportedTypeAlert: false });
     rich.setTitle(CARD_TITLE);
     rich.addSection(richSection(html));
-    await rich.sendEdit(jid, sent.key.id);
+    await rich.send(jid, {
+        quoted: m,
+        bypassDownload: true,
+        verification: 'auto'
+    });
 }
 
 const escHtml = (s = ''): string =>
