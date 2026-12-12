@@ -112,6 +112,27 @@ function clearHelperCache() {
     }
 }
 
+function loadTypeScriptPluginInProcess(filePath) {
+    const ts = require('typescript');
+    const Module = require('module');
+    const raw = fs.readFileSync(filePath, 'utf8');
+    const transpiled = ts.transpileModule(raw, {
+        compilerOptions: {
+            module: ts.ModuleKind.CommonJS,
+            target: ts.ScriptTarget.ES2022,
+            esModuleInterop: true,
+            allowSyntheticDefaultImports: true,
+            jsx: ts.JsxEmit.React
+        },
+        fileName: filePath
+    });
+    const mod = new Module(filePath, module);
+    mod.filename = filePath;
+    mod.paths = Module._nodeModulePaths(path.dirname(filePath));
+    mod._compile(transpiled.outputText, filePath);
+    return mod.exports?.default || mod.exports;
+}
+
 function buildDynamicEsmExecutor(filePath) {
     let cachedMod = null;
     let cachedMtime = 0;
@@ -249,6 +270,10 @@ function loadAllPlugins(silent = false) {
                     fileName: relName,
                     filePath,
                     commands: detected,
+                    menuCommands: Array.isArray(plugin.menuCommands) ? plugin.menuCommands : undefined,
+                    isOwner: Boolean(plugin.isOwner),
+                    isPremium: Boolean(plugin.isPremium),
+                    isAdmin: Boolean(plugin.isAdmin),
                     execute: plugin.execute
                 };
             } else if (ext === '.mjs') {
@@ -269,23 +294,50 @@ function loadAllPlugins(silent = false) {
                     execute: buildDynamicEsmExecutor(filePath)
                 };
             } else if (ext === '.ts' || ext === '.tsx') {
-                const rawSource = fs.readFileSync(filePath, 'utf8');
-                const manifest = extractPluginManifest(rawSource);
-                const detected = Array.isArray(manifest?.commands) && manifest.commands.length
-                    ? [...new Set(manifest.commands.map((c) => String(c).toLowerCase()).filter(Boolean))]
-                    : extractCasesFromSource(rawSource);
-                if (!detected.length) continue;
-                const isExportedModule = /export\s+(default|async\s+function\s+execute|const\s+execute)/i.test(rawSource);
-                entry = {
-                    name: manifest?.name || baseName,
-                    category: manifest?.category || folderCat,
-                    folder: folderCat,
-                    lang: ext.slice(1),
-                    fileName: relName,
-                    filePath,
-                    commands: detected,
-                    execute: isExportedModule ? buildDynamicEsmExecutor(filePath) : buildSubprocessExecutor(filePath, ext)
-                };
+                let tsPlugin = null;
+                try {
+                    tsPlugin = loadTypeScriptPluginInProcess(filePath);
+                } catch (tsErr) {
+                    console.warn(chalk.yellow(`[Plugins] TS transpile fallback (${relName}):`), tsErr?.message || tsErr);
+                }
+                if (tsPlugin && (typeof tsPlugin.execute === 'function' || typeof tsPlugin.run === 'function')) {
+                    const rawCmds = Array.isArray(tsPlugin.commands) ? tsPlugin.commands : (Array.isArray(tsPlugin.cmd) ? tsPlugin.cmd : (tsPlugin.cmd ? [tsPlugin.cmd] : []));
+                    const detected = [...new Set(rawCmds.map((c) => String(c).toLowerCase()).filter(Boolean))];
+                    if (!detected.length) continue;
+                    entry = {
+                        name: tsPlugin.name || baseName,
+                        category: tsPlugin.category || folderCat,
+                        folder: folderCat,
+                        lang: ext.slice(1),
+                        fileName: relName,
+                        filePath,
+                        commands: detected,
+                        menuCommands: Array.isArray(tsPlugin.menuCommands) ? tsPlugin.menuCommands : undefined,
+                        isOwner: Boolean(tsPlugin.isOwner),
+                        isPremium: Boolean(tsPlugin.isPremium),
+                        isAdmin: Boolean(tsPlugin.isAdmin),
+                        execute: typeof tsPlugin.execute === 'function'
+                            ? tsPlugin.execute
+                            : (ctx) => tsPlugin.run(ctx)
+                    };
+                } else {
+                    const rawSource = fs.readFileSync(filePath, 'utf8');
+                    const manifest = extractPluginManifest(rawSource);
+                    const detected = Array.isArray(manifest?.commands) && manifest.commands.length
+                        ? [...new Set(manifest.commands.map((c) => String(c).toLowerCase()).filter(Boolean))]
+                        : extractCasesFromSource(rawSource);
+                    if (!detected.length) continue;
+                    entry = {
+                        name: manifest?.name || baseName,
+                        category: manifest?.category || folderCat,
+                        folder: folderCat,
+                        lang: ext.slice(1),
+                        fileName: relName,
+                        filePath,
+                        commands: detected,
+                        execute: buildSubprocessExecutor(filePath, ext)
+                    };
+                }
             } else if (ext === '.go' || ext === '.py' || ext === '.sh') {
                 const rawSource = fs.readFileSync(filePath, 'utf8');
                 const manifest = extractPluginManifest(rawSource);

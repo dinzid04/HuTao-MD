@@ -201,8 +201,9 @@ async function computeAudioWaveform(filePath) {
     }
 }
 
-async function toOpus(input, extHint = 'bin', maxDurationSec = 20) {
-    const capSec = Math.max(1, Math.min(60, Number(maxDurationSec) || 20));
+async function toOpus(input, extHint = 'bin', maxDurationSec = 45) {
+    const capSec = Math.max(1, Math.min(180, Number(maxDurationSec) || 45));
+    const opusBitrate = capSec > 60 ? '40k' : '64k';
     const inFile = makeTmpFile('saudio_ain', extHint);
     const outFile = makeTmpFile('saudio_aout', 'ogg');
     try {
@@ -215,7 +216,7 @@ async function toOpus(input, extHint = 'bin', maxDurationSec = 20) {
             '-map', '0:a:0',
             '-map_metadata', '-1',
             '-c:a', 'libopus',
-            '-b:a', '64k',
+            '-b:a', opusBitrate,
             '-ar', '48000',
             '-ac', '1',
             '-t', String(capSec),
@@ -342,7 +343,8 @@ async function toWebp(input, { ensureAnimated = true, fitMode = 'crop' } = {}) {
     }
 }
 
-async function videoToWebp(videoBuf, { staticOnly = false, maxDuration = 8, fitMode = 'crop' } = {}) {
+async function videoToWebp(videoBuf, { staticOnly = false, maxDuration = 30, fitMode = 'crop' } = {}) {
+    const targetDur = Math.max(1, Math.min(60, Number(maxDuration) || 30));
     const inFile = makeTmpFile('saudio_vin', 'mp4');
     const outFile = makeTmpFile('saudio_vout', 'webp');
     const isFull = fitMode === 'full' || fitMode === 'nocrop' || fitMode === 'asli';
@@ -350,12 +352,20 @@ async function videoToWebp(videoBuf, { staticOnly = false, maxDuration = 8, fitM
         await fs.promises.writeFile(inFile, videoBuf);
 
         if (!staticOnly) {
-            const presets = [
-                { dur: maxDuration, fps: 12, q: 55, scale: 512 },
-                { dur: Math.min(maxDuration, 6), fps: 10, q: 35, scale: 512 },
-                { dur: Math.min(maxDuration, 5), fps: 8, q: 25, scale: 384 }
-            ];
+            const presets = targetDur > 12
+                ? [
+                    { dur: targetDur, fps: 10, q: 48, scale: 384 },
+                    { dur: targetDur, fps: 7, q: 32, scale: 320 },
+                    { dur: targetDur, fps: 5, q: 22, scale: 256 },
+                    { dur: targetDur, fps: 4, q: 16, scale: 224 }
+                ]
+                : [
+                    { dur: targetDur, fps: 12, q: 55, scale: 512 },
+                    { dur: targetDur, fps: 10, q: 38, scale: 384 },
+                    { dur: targetDur, fps: 8, q: 25, scale: 320 }
+                ];
             let lastAnimBuf = null;
+            const idealLimit = targetDur > 12 ? 980 * 1024 : 520 * 1024;
             for (const preset of presets) {
                 let encoded = null;
                 for (const codec of ['libwebp_anim', 'libwebp']) {
@@ -389,12 +399,12 @@ async function videoToWebp(videoBuf, { staticOnly = false, maxDuration = 8, fitM
                 }
                 if (encoded) {
                     lastAnimBuf = encoded;
-                    if (encoded.length <= 490 * 1024) {
+                    if (encoded.length <= idealLimit) {
                         return encoded;
                     }
                 }
             }
-            if (lastAnimBuf && lastAnimBuf.length <= 950 * 1024) {
+            if (lastAnimBuf && lastAnimBuf.length <= 2400 * 1024) {
                 return lastAnimBuf;
             }
         }

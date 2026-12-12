@@ -187,6 +187,45 @@ function buildPromptForMode(sessModeObj, userText, systemPrompt, history) {
     return parts.join('\n\n');
 }
 
+async function askNoteGptFallback(sess, userText, systemPrompt, files = []) {
+    const notegptLens = require('./notegpt-lens');
+    let visionNote = '';
+    const imgFile = Array.isArray(files)
+        ? files.find((f) => Buffer.isBuffer(f?.buffer) && /^image\//i.test(String(f?.mimeType || 'image/')))
+        : null;
+    if (imgFile) {
+        try {
+            const vRes = await notegptLens.chatLens([{ role: 'user', content: userText || 'Jelaskan gambar ini secara detail.' }], imgFile.buffer, { lang: 'id' });
+            const vTxt = notegptLens.extractVisionReplyText(vRes);
+            if (vTxt) visionNote = `\n[Hasil Analisis Gambar (LensApp):\n${vTxt}]\n`;
+        } catch (_) {}
+    }
+
+    const parts = [];
+    if (systemPrompt) parts.push(`[Instruksi Sistem:\n${systemPrompt}]`);
+    if (Array.isArray(sess.history) && sess.history.length > 0) {
+        const recent = sess.history.slice(-6).map((x) => `${x.role === 'user' ? 'User' : 'Asisten'}: ${x.content}`).join('\n');
+        parts.push(`[Riwayat Percakapan:\n${recent}]`);
+    }
+    if (visionNote) parts.push(visionNote);
+    parts.push(`User: ${String(userText || '').slice(0, 3000)}`);
+
+    const fullPrompt = parts.join('\n\n');
+    const ng = sess.notegpt || (sess.notegpt = { auth: null, convId: null, msgId: null });
+    let res;
+    try {
+        res = await notegptLens.askNoteGPT(fullPrompt, ng.auth, ng.convId, ng.msgId);
+        if (!res?.reply) throw new Error('NoteGPT empty reply');
+    } catch (_) {
+        res = await notegptLens.askNoteGPT(fullPrompt, null, ng.convId, ng.msgId);
+    }
+    if (!res?.reply) throw new Error('NoteGPT tidak mengembalikan jawaban.');
+    ng.auth = res.auth;
+    ng.convId = res.conversationId;
+    ng.msgId = res.messageId;
+    return res.reply;
+}
+
 async function askNexrayFallback(sess, userText, systemPrompt) {
     const savedSid = sess.nexraySid || '';
     const textPayload = savedSid
@@ -275,17 +314,27 @@ async function generateAiReply({ chatJid, senderJid, userText, files = [] }) {
     };
 
     let reply = '';
-    if (mode === 'guest') {
+    if (mode === 'notegpt') {
+        try {
+            reply = await askNoteGptFallback(sess, userText, cfg.prompt, files);
+        } catch (errNg) {
+            console.warn('[AutoAI] NoteGPT gagal, fallback Guest:', errNg?.message || errNg);
+            reply = await tryGuest().catch(() => askNexrayFallback(sess, userText, cfg.prompt));
+        }
+    } else if (mode === 'guest') {
         try {
             reply = await tryGuest();
         } catch (errGuest) {
-            console.warn('[AutoAI] Guest mode gagal, fallback nexray:', errGuest?.message || errGuest);
-            reply = await askNexrayFallback(sess, userText, cfg.prompt);
+            console.warn('[AutoAI] Guest mode gagal, fallback NoteGPT/Nexray:', errGuest?.message || errGuest);
+            try {
+                reply = await askNoteGptFallback(sess, userText, cfg.prompt, files);
+            } catch (_) {
+                reply = await askNexrayFallback(sess, userText, cfg.prompt);
+            }
         }
     } else if (mode === 'account') {
         reply = await tryAccount();
     } else {
-        // Mode 'auto': Akun dulu -> jika cookie/token habis atau error -> fallback ke Guest -> fallback terakhir nexray
         try {
             reply = await tryAccount();
         } catch (errAcc) {
@@ -293,8 +342,13 @@ async function generateAiReply({ chatJid, senderJid, userText, files = [] }) {
             try {
                 reply = await tryGuest();
             } catch (errGuest) {
-                console.warn('[AutoAI] Guest juga gagal, fallback ke Nexray:', errGuest?.message || errGuest);
-                reply = await askNexrayFallback(sess, userText, cfg.prompt);
+                console.warn('[AutoAI] Guest gagal, fallback ke NoteGPT+LensApp:', errGuest?.message || errGuest);
+                try {
+                    reply = await askNoteGptFallback(sess, userText, cfg.prompt, files);
+                } catch (errNg) {
+                    console.warn('[AutoAI] NoteGPT gagal, fallback ke Nexray:', errNg?.message || errNg);
+                    reply = await askNexrayFallback(sess, userText, cfg.prompt);
+                }
             }
         }
     }

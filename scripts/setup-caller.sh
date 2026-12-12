@@ -92,6 +92,7 @@ export PATH="$(dirname "$GO_BIN"):$PATH"
 echo "[CallSetup] Mengunduh dependensi purpshell/meowcaller & mengkompilasi bridge..."
 echo "[CallSetup] GOTMPDIR=$GOTMPDIR"
 cd "$ENGINE_DIR"
+"$GO_BIN" get go.mau.fi/whatsmeow@latest
 "$GO_BIN" get github.com/purpshell/meowcaller@latest
 "$GO_BIN" mod tidy
 "$GO_BIN" build -p 2 -trimpath -ldflags="-s -w" -o "$OUT_BIN" .

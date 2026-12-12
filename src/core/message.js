@@ -494,15 +494,35 @@ async function processSingleUpsert(Dinz, message, msg, store) {
             }
         } catch (_) {}
 
-        if (global.db.settings.readsw === true) {
-            await Dinz.readMessages([msg.key]).catch(() => {});
+        if (type === 'protocolMessage' || type === 'reactionMessage' || !msg.message) {
+            return;
         }
-        if (global.db.settings.autoreactsw && !msg.key.fromMe) {
-            const emoji = typeof global.db.settings.autoreactsw === 'string' ? global.db.settings.autoreactsw : '❤️';
-            const participant = msg.key.participant || msg.participant;
-            if (participant) {
-                await Dinz.sendMessage('status@broadcast', { react: { text: emoji, key: msg.key } }, { statusJidList: [participant, Dinz.user?.id].filter(Boolean) }).catch(() => {});
-            }
+        const statusParticipant = msg.key.participant || msg.participant || '';
+        const statusPartAlt = msg.key.participantAlt || msg.participantPn || '';
+        const botBarePn = Dinz.user?.id ? Dinz.decodeJid(Dinz.user.id) : '';
+        const botBareLid = Dinz.user?.lid ? Dinz.decodeJid(Dinz.user.lid) : '';
+        const readKey = {
+            remoteJid: 'status@broadcast',
+            id: msg.key.id,
+            fromMe: Boolean(msg.key.fromMe),
+            ...(statusParticipant ? { participant: statusParticipant } : {})
+        };
+        if (global.db.settings.readsw === true || global.db.settings.autoreadsw === true) {
+            await Dinz.readMessages([readKey]).catch(() => {});
+        }
+        if (global.db.settings.autoreactsw && !msg.key.fromMe && statusParticipant) {
+            const rawReact = global.db.settings.autoreactsw;
+            const emojiPool = typeof rawReact === 'string' && rawReact.trim()
+                ? rawReact.split(/[\s,]+/).filter(Boolean)
+                : ['❤️', '🔥', '😍', '👍', '✨'];
+            const emoji = emojiPool[Math.floor(Math.random() * emojiPool.length)] || '❤️';
+            const jidList = [...new Set([statusParticipant, statusPartAlt, botBarePn, botBareLid].filter(Boolean))];
+            await Dinz.readMessages([readKey]).catch(() => {});
+            await Dinz.sendMessage(
+                'status@broadcast',
+                { react: { text: emoji, key: readKey } },
+                { statusJidList: jidList }
+            ).catch(() => {});
         }
         return;
     }
@@ -1217,6 +1237,133 @@ Dinz.sendMessage(jid, { contacts: { displayName: `${list.length} Kontak`, contac
 		return buff;
 	}
 
+	Dinz.sendStickerPack = async (jid, stickerBuffers = [], quoted = null, opts = {}) => {
+		const validBufs = (Array.isArray(stickerBuffers) ? stickerBuffers : []).filter((b) => Buffer.isBuffer(b) && b.length > 30);
+		if (!validBufs.length) throw new Error('Daftar stiker kosong.');
+		const packname = String(opts.packname || global.packname || global.botname || 'HuTao-MD');
+		const author = String(opts.author || opts.publisher || global.namaOwner || 'DinzID');
+		const { writeExif } = require('../utils/exif');
+		const buildStoreZip = (entries) => {
+			const crcTable = new Uint32Array(256);
+			for (let n = 0; n < 256; n++) {
+				let c = n;
+				for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+				crcTable[n] = c >>> 0;
+			}
+			const crc32 = (buf) => {
+				let c = 0xffffffff;
+				for (let i = 0; i < buf.length; i++) c = crcTable[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+				return (c ^ 0xffffffff) >>> 0;
+			};
+			const localParts = [];
+			const centralParts = [];
+			let offset = 0;
+			for (const { name, data } of entries) {
+				const nameBuf = Buffer.from(name, 'utf8');
+				const crc = crc32(data);
+				const lh = Buffer.alloc(30);
+				lh.writeUInt32LE(0x04034b50, 0);
+				lh.writeUInt16LE(20, 4);
+				lh.writeUInt16LE(0, 6);
+				lh.writeUInt16LE(0, 8);
+				lh.writeUInt16LE(0, 10);
+				lh.writeUInt16LE(0, 12);
+				lh.writeUInt32LE(crc, 14);
+				lh.writeUInt32LE(data.length, 18);
+				lh.writeUInt32LE(data.length, 22);
+				lh.writeUInt16LE(nameBuf.length, 26);
+				lh.writeUInt16LE(0, 28);
+				localParts.push(lh, nameBuf, data);
+				const ch = Buffer.alloc(46);
+				ch.writeUInt32LE(0x02014b50, 0);
+				ch.writeUInt16LE(20, 4);
+				ch.writeUInt16LE(20, 6);
+				ch.writeUInt16LE(0, 8);
+				ch.writeUInt16LE(0, 10);
+				ch.writeUInt16LE(0, 12);
+				ch.writeUInt16LE(0, 14);
+				ch.writeUInt32LE(crc, 16);
+				ch.writeUInt32LE(data.length, 20);
+				ch.writeUInt32LE(data.length, 24);
+				ch.writeUInt16LE(nameBuf.length, 28);
+				ch.writeUInt16LE(0, 30);
+				ch.writeUInt16LE(0, 32);
+				ch.writeUInt16LE(0, 34);
+				ch.writeUInt16LE(0, 36);
+				ch.writeUInt32LE(0, 38);
+				ch.writeUInt32LE(offset, 42);
+				centralParts.push(ch, nameBuf);
+				offset += lh.length + nameBuf.length + data.length;
+			}
+			const centralBuf = Buffer.concat(centralParts);
+			const eocd = Buffer.alloc(22);
+			eocd.writeUInt32LE(0x06054b50, 0);
+			eocd.writeUInt16LE(0, 4);
+			eocd.writeUInt16LE(0, 6);
+			eocd.writeUInt16LE(entries.length, 8);
+			eocd.writeUInt16LE(entries.length, 10);
+			eocd.writeUInt32LE(centralBuf.length, 12);
+			eocd.writeUInt32LE(offset, 16);
+			eocd.writeUInt16LE(0, 20);
+			return Buffer.concat([...localParts, centralBuf, eocd]);
+		};
+		try {
+			const { prepareWAMessageMedia } = require('@whiskeysockets/baileys');
+			if (typeof Dinz.waUploadToServer === 'function' && proto?.Message?.StickerPackMessage) {
+				const cryptoMod = require('crypto');
+				const packId = opts.name || `pack_${Date.now()}`;
+				const zipEntries = [];
+				const stickersMeta = [];
+				const coverBuf = Buffer.isBuffer(opts.cover) ? opts.cover : validBufs[0];
+				const coverName = `${packId}_cover.webp`;
+				zipEntries.push({ name: coverName, data: coverBuf });
+				for (let i = 0; i < Math.min(validBufs.length, 30); i++) {
+					const sBuf = validBufs[i];
+					const isAnim = sBuf.includes(Buffer.from('ANIM')) && sBuf.includes(Buffer.from('ANMF'));
+					const fname = `${cryptoMod.createHash('sha256').update(sBuf).digest('hex').slice(0, 16)}.webp`;
+					zipEntries.push({ name: fname, data: sBuf });
+					stickersMeta.push({ fileName: fname, isAnimated: isAnim, emojis: ['✨'], accessibilityLabel: packname, isLottie: false, mimetype: 'image/webp' });
+				}
+				const zipBuf = buildStoreZip(zipEntries);
+				const uploaded = await prepareWAMessageMedia({ document: zipBuf, mimetype: 'application/zip', fileName: `${packId}.zip` }, { upload: Dinz.waUploadToServer });
+				const docMsg = uploaded?.documentMessage;
+				if (docMsg?.directPath && docMsg?.mediaKey) {
+					const packMsg = generateWAMessageFromContent(jid, {
+						stickerPackMessage: {
+							stickerPackId: packId,
+							name: packname,
+							publisher: author,
+							stickers: stickersMeta,
+							fileLength: zipBuf.length,
+							fileSha256: docMsg.fileSha256,
+							fileEncSha256: docMsg.fileEncSha256,
+							mediaKey: docMsg.mediaKey,
+							directPath: docMsg.directPath,
+							packDescription: opts.description || packname,
+							mediaKeyTimestamp: Math.floor(Date.now() / 1000),
+							trayIconFileName: coverName,
+							stickerPackSize: zipBuf.length
+						}
+					}, { userJid: Dinz.user?.id, ...(quoted ? { quoted } : {}) });
+					await Dinz.relayMessage(jid, packMsg.message, { messageId: packMsg.key.id });
+					return { mode: 'pack', count: stickersMeta.length };
+				}
+			}
+		} catch (_) {}
+		const maxFallback = Math.min(validBufs.length, 10);
+		for (let i = 0; i < maxFallback; i++) {
+			try {
+				const outPath = await writeExif({ mimetype: 'image/webp', data: validBufs[i] }, { packname, author });
+				await Dinz.sendMessage(jid, { sticker: fs.readFileSync(outPath) }, quoted && i === 0 ? { quoted } : {});
+				try { fs.unlinkSync(outPath); } catch (_) {}
+			} catch (_) {
+				await Dinz.sendMessage(jid, { sticker: validBufs[i] }).catch(() => {});
+			}
+			await new Promise((r) => setTimeout(r, 450));
+		}
+		return { mode: 'individual', count: maxFallback };
+	}
+
 	Dinz.downloadMediaMessage = async (message) => {
 		const unwrapMediaObj = (obj) => {
 			let cur = obj?.msg || obj;
@@ -1253,9 +1400,24 @@ Dinz.sendMessage(jid, { contacts: { displayName: `${list.length} Kontak`, contac
 		};
 
 		try {
-			const msg = unwrapMediaObj(message);
-			if (!msg || (!msg.mediaKey && !msg.url && !msg.directPath)) {
-				throw new Error('Media tidak ditemukan atau sudah kedaluwarsa.');
+			let msg = unwrapMediaObj(message);
+			const hasValidMediaLoc = (o) => Boolean(o && (
+				(typeof o.url === 'string' && /^https?:\/\//i.test(o.url)) ||
+				(typeof o.directPath === 'string' && o.directPath.startsWith('/'))
+			));
+			if (!msg || !hasValidMediaLoc(msg)) {
+				const lookupId = message?.key?.id || message?.id;
+				const lookupChat = message?.key?.remoteJid || message?.chat;
+				if (lookupId && lookupChat && store && typeof store.loadMessage === 'function') {
+					try {
+						const cachedFull = await store.loadMessage(lookupChat, lookupId);
+						const cachedUnwrapped = unwrapMediaObj(cachedFull?.message || cachedFull);
+						if (hasValidMediaLoc(cachedUnwrapped)) msg = cachedUnwrapped;
+					} catch (_) {}
+				}
+			}
+			if (!msg || !hasValidMediaLoc(msg)) {
+				throw new Error('Media sudah kedaluwarsa atau tidak memiliki directPath/URL valid. Silakan kirim ulang medianya lalu reply lagi.');
 			}
 			const messageType = resolveMediaType(message, msg);
 			try {

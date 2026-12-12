@@ -17,7 +17,18 @@ module.exports = {
 
         await Dinz.sendMessage(m.chat, { react: { text: '⏳', key: m.key } }).catch(() => {});
         try {
-            const res = await callEngine.requestPair(rawPhone);
+            let res;
+            try {
+                res = await callEngine.requestPair(rawPhone);
+            } catch (firstErr) {
+                if (/websocket disconnected|info query|client outdated|405/i.test(String(firstErr?.message || ''))) {
+                    await Reply('⚙️ Versi WhatsApp pada binary MeowCaller kedaluwarsa — memperbarui otomatis ke `whatsmeow@latest` & mencoba pairing ulang (~1 menit)...');
+                    await callEngine.buildBridge();
+                    res = await callEngine.requestPair(rawPhone);
+                } else {
+                    throw firstErr;
+                }
+            }
             await Dinz.sendMessage(m.chat, { react: { text: '🔑', key: m.key } }).catch(() => {});
             return Reply(formatCard({
                 icon: '🔑',

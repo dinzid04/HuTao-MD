@@ -37,7 +37,7 @@ if (autoMenus) {
         'ai', 'grok', 'deepl', 'bingai', 'fluxai', 'gemini', 'venice', 'sunora',
         'aivideo', 'chatgpt', 'hyperai', 'ringkas', 'webpilot', 'deepchat',
         'deepseek', 'humanize', 'publicai', 'bananaai 🅟', 'nsfwcheck',
-        'translate', 'powerbrain'
+        'translate', 'powerbrain', 'autoai', 'autoanya 🅐'
     ]);
 
     global.menuanime = buildMenuBlock('Menu Anime', [
@@ -102,11 +102,11 @@ if (autoMenus) {
     ]);
 
     global.menucpanel = buildMenuBlock('Menu Cpanel (3 Server)', [
-        'menu cpanel v1', 'menu cpanel v2', 'menu cpanel v3'
+        'menu cpanel v1', 'menu cpanel v2', 'menu cpanel v3', 'createadmin 🅞', 'cadp 🅞'
     ]);
 
     global.menudownload = buildMenuBlock('Menu Download', [
-        'aio', 'splay', 'ytdlp', 'ytmp3', 'ytmp4', 'capcut', 'gdrive', 'tiktok', 'ytdlpa', 'ytplaylist',
+        'aio', 'splay', 'tiktoksticker', 'ttstiker', 'ytdlp', 'ytmp3', 'ytmp4', 'capcut', 'gdrive', 'tiktok', 'ytdlpa', 'ytplaylist',
         'spotify', 'threads', 'twitter', 'ytmusic', 'videy 🅟', 'bstation', 'facebook',
         'gitclone', 'ytmlirik', 'instagram', 'mediafire', 'tiktokmp3', 'ytmsearch',
         'snackvideo', 'soundcloud', 'ytdlpsetup 🅞', 'setytcookies 🅞'
@@ -232,7 +232,7 @@ if (autoMenus) {
     global.menuowner = buildMenuBlock('Menu Owner', [
         'ban 🅞', 'bcpc 🅞', 'bcgc 🅞', 'ping 🅞', 'botstatus 🅞', 'infoserver 🅞', 'testbutton 🅞', 'self 🅞', 'addbl 🅞', 'delbl 🅞', 'getsc 🅞', 'unban 🅞', 'cekapi 🅞', 'cekmenu', 'listoff 🅞',
         'backup 🅞', 'listbl 🅞', 'public 🅞', 'savedb 🅞', 'addprem 🅞', 'autobio 🅞', 'blpilih 🅞',
-        'delprem 🅞', 'listban 🅞', 'setmenu 🅞', 'addlimit 🅞', 'addowner 🅞', 'anticall 🅞', 'autoread 🅞',
+        'delprem 🅞', 'listban 🅞', 'setmenu 🅞', 'setallmenu 🅞', 'setquoted 🅞', 'label 🅞', 'addlimit 🅞', 'addowner 🅞', 'anticall 🅞', 'autoread 🅞',
         'buatgrup 🅞', 'dbstatus 🅞', 'dellimit 🅞', 'listgrub 🅞', 'listprem 🅞', 'outallgc 🅞',
         'outpilih 🅞', 'setblog 🅞', 'setlimit 🅞', 'addplugin 🅞', 'delplugin 🅞', 'developer 🅞',
         'getplugin 🅞', 'outopengc 🅞', 'setprefix 🅞', 'antidelete 🅞', 'autobackup 🅞', 'clearcache 🅞', 'listplugin 🅞',
@@ -341,7 +341,8 @@ if (autoMenus) {
         'calc', 'base64', 'text2biner', 'biner2text', 'barcode', 'kurs', 'jarak',
         'cekoperator', 'cekplat', 'kodebahasa', 'kodewilayah', 'cekwa', 'cekbio',
         'getpp', 'toptv', 'tofile', 'compress', 'compressvid', 'img2pdf',
-        'speedtest', 'clonesite', 'cariloker', 'ingatkan', 'listingat', 'delingat'
+        'speedtest', 'clonesite', 'cariloker', 'ingatkan', 'listingat', 'delingat',
+        'virustotal', 'vt', 'cekvirus', 'setvtkey 🅞'
     ]);
 
     global.menuvercel = buildMenuBlock('Menu Vercel', [
@@ -394,9 +395,11 @@ if (autoMenus) {
     global.menunokosowner = global.menusetupppob;
 
     global.menuupdate = buildMenuBlock('Menu Update Baru', [
+        'splay', 'tiktoksticker', 'ttstiker', 'virustotal', 'vt', 'autoanya 🅐',
+        'label 🅞', 'createadmin 🅞', 'cadp 🅞', 'setallmenu 🅞',
         'profilenokos', 'deponokos', 'cekdeponokos', 'bataldeponokos',
         'wrapped', 'spotifywrapped', 'lirikcard', 'lirikvid', 'lirikcode', 'setquoted 🅞', 'setmenu 🅞', 'testbutton 🅞', 'testcase', 'bioskop', 'jadwalbioskop', 'ass 🅐', 'antistikersound 🅐',
-        'dinzcdn', 'hd', 'remini', 'botstatus 🅞', 'testbutton 🅞',
+        'dinzcdn', 'hd', 'remini', 'botstatus 🅞',
         'toko', 'topupgame', 'pulsa', 'paketdata', 'tokenpln', 'ewallet',
         'nokos', 'belinokos', 'gachanokos', 'statzelapi',
         'autoai', 'mediadown', 'settema', 'saudio', 'rvo',

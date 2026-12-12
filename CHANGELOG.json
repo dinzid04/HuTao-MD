@@ -1,16 +1,28 @@
 {
-  "version": "1.9.2",
-  "updatedAt": "2026-12-09",
-  "summary": "Fix .menu/.allmenu Silent Drop (Style 9 max 10 buttons & compact payload) & Restore MeowCaller as Default PlayCall/CallGrup Engine",
+  "version": "2.0.0",
+  "updatedAt": "2026-12-12",
+  "summary": "Mega Audit & Feature Pack v2.0.0: TypeScript .splay Spotify AIRich Player, .autoanya NoteGPT WASM + LensApp Vision, .setallmenu 2 CoT, .tiktoksticker, .label, .virustotal, .createadmin, Panel Console Bridge, & Critical Fixes",
   "added": [
-    "Pengelompokan 8 kategori utama Nested SmallCaps di .setmenu 9 agar total button <= 10 sesuai batas aman WhatsApp"
+    "Plugin TypeScript native (.ts in-process loader) dengan fitur baru .splay (Spotify Web Player Search + LRCLIB Synced Lyrics + Opus WebM + AIRich HTML Player UI)",
+    "Fitur .setallmenu 1 (Default) & .setallmenu 2 (AIRich 'Mikir' CoT animasi langkah berpikir bertahap + sendRichEdit + filter .allmenu <kategori>)",
+    "Fitur .autoanya on/off (Anya Forger Auto-AI berbasis NoteGPT WASM Signer + LensApp Image Vision) serta integrasi NoteGPT+LensApp fallback ke .autoai",
+    "Fitur .tiktoksticker / .ttstiker untuk mengambil stiker komentar TikTok & mengirimkannya menjadi 1 Sticker Pack",
+    "Fitur .label <teks> [--admin] | hapus untuk mengganti tag/member label bot di grup (GROUP_MEMBER_LABEL_CHANGE type 30)",
+    "Fitur .virustotal / .vt / .cekvirus + .setvtkey untuk scan URL & file berbahaya lewat VirusTotal API v3",
+    "Fitur .createadmin / .cadp / .cadpv1..v3 untuk membuat akun Admin Pterodactyl (root_admin: true) dengan pengiriman kredensial aman ke DM",
+    "Panel Console Live Command & Debug Bridge di src/core/bot.js agar perintah seperti .menu, .ping, atau wa <jid> .cmd bisa dijalankan langsung dari console Pterodactyl"
   ],
   "fixed": [
-    "Fix .menu dan .allmenu yang hanya mengirim audio/reaction tanpa isi menu (karena Style 9 sebelumnya mengirim 24 button melebihi batas silent-drop WhatsApp)",
-    "Fix .allmenu pada Style 9 dengan memisahkan daftar panjang ke halaman lanjutan agar kartu interaktif tidak didrop",
-    "Fix .playcall & .callgrup stuck 'Menghubungkan' dengan mengembalikan MeowCaller Bridge sebagai engine default yang stabil (Baileys VoIP menjadi opsional)"
+    "Fix WhatsApp Business sering auto-logout tiap beberapa jam (stop hapus file ./session di cleanupDiskSpace, matikan pergantian Android spoof mendadak, dan beri grace 1x reconnect pada 401)",
+    "Fix autoreadsw & autoreactsw tidak berjalan pada status WhatsApp (filter protocolMessage/reactionMessage + normalisasi statusJidList + readMessages sebelum react)",
+    "Fix .saudio memperpanjang durasi video stiker animasi hingga 60 detik (default 30s) dan audio hingga 180 detik (default 45s) dengan kompresi WebP adaptif",
+    "Fix .stiker gagal dengan error ENOTFOUND mmg.whatsapp.netundefined (validasi url/directPath + pemulihan pesan via store.loadMessage)",
+    "Fix .chvn, .kirimch, .idch, .stalkch crash Unexpected token JSON dari newsletterMetadata (safeNewsletterMetadata ekstraktor JID @newsletter)",
+    "Fix .callpair gagal websocket disconnected before info query (update whatsmeow@latest, tunggu koneksi stabil 8s, auto-rebuild & retry)",
+    "Sembunyikan balasan teks 'Keamanan AI Aktif' dari prompt-injection guard sambil tetap memblokir penyalahgunaan secara diam-diam"
   ],
   "changed": [
-    "Menghapus auto-install Baileys VoIP saat startup di bot.js agar boot panel lebih cepat dan hemat RAM"
+    "Mengganti src/plugins/downloader/splay.js menjadi src/plugins/downloader/splay.ts (TypeScript) dengan eksekusi in-process via typescript compiler",
+    "Memisahkan .setallmenu dari .setmenu agar style menu utama dan style allmenu CoT dapat diatur independen"
   ]
 }

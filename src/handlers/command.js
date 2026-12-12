@@ -415,7 +415,7 @@ const handler = async (Dinz, m, chatUpdate, store) => {
 			if (!isCreator) {
 				const aiGuard = require('../services/ai-guard');
 				if (aiGuard.isAiCommand(command) && aiGuard.isSensitivePromptInjection(text || body)) {
-					return Reply(`🛡️ *Keamanan AI Aktif*\n> ◦ Permintaan ditolak karena terdeteksi mencoba menyalahgunakan AI untuk mengetik/mengeksekusi perintah sensitif bot (owner/premium/panel/admin).`);
+					return;
 				}
 			}
 		}
@@ -1062,11 +1062,15 @@ const handler = async (Dinz, m, chatUpdate, store) => {
             }
         }
 
-        // Auto-AI: tangani teks maupun media (gambar, audio/VN, video, dokumen)
-        if (!isCmd && !m.isBaileys && !m.fromMe && (body || ['imageMessage', 'audioMessage', 'videoMessage', 'documentMessage'].includes(m.type))) {
+        if (!isCmd && !m.isBaileys && !m.fromMe && (body || ['imageMessage', 'audioMessage', 'videoMessage', 'documentMessage', 'viewOnceMessage', 'viewOnceMessageV2', 'viewOnceMessageV2Extension'].includes(m.type))) {
             try {
                 if (!isCreator && body && require('../services/ai-guard').isSensitivePromptInjection(body)) {
-                    return Reply('🛡️ *Keamanan AI Aktif*\n> ◦ Dilarang menyalahgunakan Auto-AI untuk mengetik/mengeksekusi perintah sensitif bot.');
+                    return;
+                }
+                const notegptLens = require('../services/notegpt-lens');
+                if (typeof notegptLens.handleAutoAnyaMessage === 'function') {
+                    const handledAnya = await notegptLens.handleAutoAnyaMessage(Dinz, m, body, { isCreator }).catch(() => false);
+                    if (handledAnya) return;
                 }
                 const autoAiSvc = require('../services/autoai');
                 if (typeof autoAiSvc.handleAutoAiMessage === 'function') {

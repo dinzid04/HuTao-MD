@@ -746,6 +746,7 @@ async function sendRichHtml(Dinz, m, { title, htmlPayload, trustedSources = ['no
 
 module.exports = {
     YOUHU_GAMES,
+    buildFallbackVerification,
     sendYouhuRichGame,
     sendRichPingDashboard,
     sendRichHtml,

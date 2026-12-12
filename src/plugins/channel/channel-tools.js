@@ -16,12 +16,27 @@ function extractChannelInvite(input) {
     return '';
 }
 
+async function safeFetchNewsletterMeta(Dinz, code) {
+    try {
+        const meta = await Dinz.newsletterMetadata('invite', code);
+        if (meta?.id) return meta;
+    } catch (err) {
+        const errStr = String(err?.message || err || '');
+        const hit = errStr.match(/(120363\d{10,18})(@newsletter)?/);
+        if (hit) {
+            return { id: `${hit[1]}@newsletter`, name: 'WhatsApp Channel' };
+        }
+        throw err;
+    }
+    return null;
+}
+
 async function resolveChannelJid(Dinz, input) {
     const raw = String(input || '').trim();
     if (/^\d+@newsletter$/.test(raw)) return raw;
     const code = extractChannelInvite(raw);
     if (code && typeof Dinz.newsletterMetadata === 'function') {
-        const meta = await Dinz.newsletterMetadata('invite', code);
+        const meta = await safeFetchNewsletterMeta(Dinz, code);
         if (meta?.id) return meta.id;
     }
     const saved = global.db?.settings?.defaultChannelId || '';
@@ -88,7 +103,7 @@ module.exports = {
                     return Reply(`📢 Masukkan link saluran WhatsApp!\n> Contoh: \`${pfx}idch https://whatsapp.com/channel/0029VbAuu0fFHWpvAZAS3d17\``);
                 }
                 await Dinz.sendMessage(m.chat, { react: { text: '⏳', key: m.key } }).catch(() => {});
-                const meta = await Dinz.newsletterMetadata('invite', code);
+                const meta = await safeFetchNewsletterMeta(Dinz, code);
                 if (!meta?.id) return Reply('❌ Tidak dapat menemukan ID saluran dari link tersebut.');
 
                 const name = meta.thread_metadata?.name?.text || meta.name || 'WhatsApp Channel';
@@ -137,7 +152,7 @@ module.exports = {
                 await Dinz.sendMessage(m.chat, { react: { text: '⏳', key: m.key } }).catch(() => {});
 
                 let meta = null;
-                try { meta = await Dinz.newsletterMetadata('invite', code); } catch (_) {}
+                try { meta = await safeFetchNewsletterMeta(Dinz, code); } catch (_) {}
                 let scraped = null;
                 try { scraped = await scrapeChannelInfo(code); } catch (_) {}
 

@@ -411,36 +411,46 @@ func (b *bridgeServer) handlePair(w http.ResponseWriter, r *http.Request) {
 	b.pairing = true
 	b.mu.Unlock()
 
-	qrChan, _ := wa.GetQRChannel(b.ctx)
-	if err := wa.Connect(); err != nil {
-		b.mu.Lock()
-		b.pairing = false
-		b.mu.Unlock()
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": fmt.Sprintf("connect gagal: %v", err)})
-		return
-	}
-
-	if qrChan != nil {
-		select {
-		case <-qrChan:
-		case <-time.After(2 * time.Second):
+	var code string
+	var pairErr error
+	for attempt := 0; attempt < 2; attempt++ {
+		if attempt > 0 {
+			wa.Disconnect()
+			time.Sleep(1500 * time.Millisecond)
 		}
-		go func() {
-			for range qrChan {
+		qrChan, _ := wa.GetQRChannel(b.ctx)
+		if err := wa.Connect(); err != nil {
+			pairErr = fmt.Errorf("connect gagal: %v", err)
+			continue
+		}
+		if qrChan != nil {
+			select {
+			case <-qrChan:
+			case <-time.After(4 * time.Second):
 			}
-		}()
-	} else {
-		time.Sleep(1500 * time.Millisecond)
-	}
+			go func() {
+				for range qrChan {
+				}
+			}()
+		}
+		waitDeadline := time.Now().Add(8 * time.Second)
+		for !wa.IsConnected() && time.Now().Before(waitDeadline) {
+			time.Sleep(250 * time.Millisecond)
+		}
+		time.Sleep(1200 * time.Millisecond)
 
-	pairCtx, cancel := context.WithTimeout(b.ctx, 25*time.Second)
-	defer cancel()
-	code, err := wa.PairPhone(pairCtx, phone, true, whatsmeow.PairClientChrome, "Chrome (Linux)")
-	if err != nil {
+		pairCtx, cancel := context.WithTimeout(b.ctx, 30*time.Second)
+		code, pairErr = wa.PairPhone(pairCtx, phone, true, whatsmeow.PairClientChrome, "Chrome (Linux)")
+		cancel()
+		if pairErr == nil && code != "" {
+			break
+		}
+	}
+	if pairErr != nil {
 		b.mu.Lock()
 		b.pairing = false
 		b.mu.Unlock()
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": fmt.Sprintf("gagal membuat pairing code: %v", err)})
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": fmt.Sprintf("gagal membuat pairing code: %v", pairErr)})
 		return
 	}
 

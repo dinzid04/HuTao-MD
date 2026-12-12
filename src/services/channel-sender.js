@@ -81,15 +81,38 @@ function extractChannelTarget(text) {
     return null;
 }
 
+async function safeNewsletterMetadata(Dinz, mode, value) {
+    try {
+        const meta = await Dinz.newsletterMetadata(mode, value);
+        if (meta && meta.id) return meta;
+    } catch (err) {
+        const errStr = String(err?.message || err || '');
+        const jidMatch = errStr.match(/(120363\d{10,18})(@newsletter)?/);
+        if (jidMatch) {
+            return {
+                id: `${jidMatch[1]}@newsletter`,
+                name: 'Saluran WhatsApp',
+                subscribers: 0,
+                role: 'UNKNOWN'
+            };
+        }
+        if (mode === 'jid' && /^\d+@newsletter$/.test(String(value))) {
+            return { id: String(value), name: 'Saluran WhatsApp', subscribers: 0, role: 'UNKNOWN' };
+        }
+        throw err;
+    }
+    return null;
+}
+
 async function resolveChannelMetadata(Dinz, targetInput) {
     const parsed = typeof targetInput === 'string' ? extractChannelTarget(targetInput) : targetInput;
     if (!parsed) throw new Error('Link saluran WhatsApp tidak valid! Contoh: https://whatsapp.com/channel/0029Vb...');
 
     let meta = null;
     if (parsed.type === 'invite') {
-        meta = await Dinz.newsletterMetadata('invite', parsed.value);
+        meta = await safeNewsletterMetadata(Dinz, 'invite', parsed.value);
     } else {
-        meta = await Dinz.newsletterMetadata('jid', parsed.value).catch(() => ({ id: parsed.value, name: 'Saluran WhatsApp' }));
+        meta = await safeNewsletterMetadata(Dinz, 'jid', parsed.value).catch(() => ({ id: parsed.value, name: 'Saluran WhatsApp' }));
     }
     if (!meta || !meta.id) {
         throw new Error('Gagal mengambil info Saluran WhatsApp. Pastikan link saluran benar & publik.');

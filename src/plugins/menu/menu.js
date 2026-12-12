@@ -129,6 +129,7 @@ module.exports = {
             } else if (sub === 'update' || sub === 'fiturbaru' || sub === 'changelog' || sub === 'whatsnew') {
                 const block = global.menuupdate || global.menuUpdate || (
                     '`⌜ Menu Update Baru ⌟`\n' +
+                    '> ◦ splay\n> ◦ tiktoksticker\n> ◦ ttstiker\n> ◦ virustotal\n> ◦ vt\n> ◦ autoanya 🅐\n> ◦ label 🅞\n> ◦ createadmin 🅞\n> ◦ cadp 🅞\n> ◦ setallmenu 🅞\n' +
                     '> ◦ profilenokos\n> ◦ deponokos\n> ◦ wrapped\n> ◦ spotifywrapped\n> ◦ lirikcard\n> ◦ lirikvid\n> ◦ lirikcode\n> ◦ setquoted 🅞\n> ◦ setmenu 🅞\n> ◦ testbutton 🅞\n> ◦ testcase\n> ◦ bioskop\n> ◦ jadwalbioskop\n> ◦ ass 🅐\n> ◦ antistikersound 🅐\n> ◦ dinzcdn\n> ◦ botstatus 🅞\n' +
                     '> ◦ rvo\n> ◦ toko\n> ◦ todo\n> ◦ nokos\n> ◦ pulsa\n> ◦ autoai\n' +
                     '> ◦ saudio\n> ◦ ewallet\n> ◦ settema\n> ◦ tokenpln\n> ◦ pomodoro\n' +
@@ -139,21 +140,30 @@ module.exports = {
                 );
                 await menureply(block);
             } else if (sub === 'all' || sub === 'allmenu' || sub === 'semua') {
-                let menuSent = false;
-                try {
-                    await menureply(global.allmenu, { isAllMenu: true });
-                    menuSent = true;
-                } catch (menuErr) {
-                    console.log('[Menu] Gagal kirim allmenu, pakai fallback teks:', menuErr.message);
-                    await Reply(formatWithPrefix(global.allmenu || global.mainmenu)).catch(() => {});
-                    menuSent = true;
-                }
-                if (menuSent) {
-                    await new Promise((r) => setTimeout(r, 400));
+                if (Number(global.db?.settings?.allMenuStyle || 1) === 2) {
+                    const allMenuPlugin = require('./allmenu');
+                    if (typeof allMenuPlugin.sendRichCoTAllMenu === 'function') {
+                        await allMenuPlugin.sendRichCoTAllMenu({ ...ctx, args: args.slice(1) });
+                    } else {
+                        await menureply(global.allmenu, { isAllMenu: true });
+                    }
+                } else {
+                    let menuSent = false;
                     try {
-                        await sendMenuAudio();
-                    } catch (audioErr) {
-                        console.log('[Menu] Gagal kirim audio allmenu:', audioErr.message);
+                        await menureply(global.allmenu, { isAllMenu: true });
+                        menuSent = true;
+                    } catch (menuErr) {
+                        console.log('[Menu] Gagal kirim allmenu, pakai fallback teks:', menuErr.message);
+                        await Reply(formatWithPrefix(global.allmenu || global.mainmenu)).catch(() => {});
+                        menuSent = true;
+                    }
+                    if (menuSent) {
+                        await new Promise((r) => setTimeout(r, 400));
+                        try {
+                            await sendMenuAudio();
+                        } catch (audioErr) {
+                            console.log('[Menu] Gagal kirim audio allmenu:', audioErr.message);
+                        }
                     }
                 }
             } else {

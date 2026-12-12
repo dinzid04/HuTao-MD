@@ -73,6 +73,9 @@ function getRoleBadge(plugin) {
 }
 
 function getPluginRoleBadge(entry) {
+    if (entry?.isOwner) return ' 🅞';
+    if (entry?.isPremium) return ' 🅟';
+    if (entry?.isAdmin) return ' 🅐';
     try {
         const plugin = require(entry.filePath);
         if (plugin?.isOwner) return ' 🅞';
@@ -88,10 +91,13 @@ function generateAllMenus() {
 
     for (const entry of plugins) {
         let mod = null;
-        try { mod = require(entry.filePath); } catch (_) {}
-        const declaredCat = String(mod?.category || '').toLowerCase();
+        try {
+            if (entry.filePath && /\.(js|cjs)$/i.test(entry.filePath)) {
+                mod = require(entry.filePath);
+            }
+        } catch (_) {}
+        const declaredCat = String(mod?.category || entry.category || '').toLowerCase();
         const folderCat = String(entry.folder || '').toLowerCase();
-        // Hormati kategori khusus (gachanokos, setupppob, update) walaupun file ada di folder lain
         let cat = folderCat || declaredCat || 'tools';
         if (['gachanokos', 'setupppob'].includes(declaredCat)) {
             cat = declaredCat;
@@ -100,17 +106,20 @@ function generateAllMenus() {
         }
         if (!categoryMap.has(cat)) categoryMap.set(cat, []);
         const badge = getPluginRoleBadge(entry);
-        const listToDisplay = Array.isArray(mod?.menuCommands) && mod.menuCommands.length
-            ? mod.menuCommands
-            : entry.commands;
+        const listToDisplay =
+            (Array.isArray(mod?.menuCommands) && mod.menuCommands.length && mod.menuCommands) ||
+            (Array.isArray(entry.menuCommands) && entry.menuCommands.length && entry.menuCommands) ||
+            entry.commands;
         for (const cmd of listToDisplay) {
             const hasBadge = /[🅐🅞🅟]/.test(String(cmd));
             categoryMap.get(cat).push(hasBadge ? String(cmd) : `${cmd}${badge}`);
         }
     }
 
-    // Kategori khusus Menu Update Baru (selalu tersedia di tombol & command .menu update)
     const updateCmds = [
+        'splay', 'tiktoksticker', 'ttstiker', 'virustotal', 'vt', 'autoanya 🅐',
+        'label 🅞', 'createadmin 🅞', 'cadp 🅞', 'setallmenu 🅞', 'setquoted 🅞', 'setmenu 🅞',
+        'wrapped', 'lirikcard', 'lirikvid', 'lirikcode', 'bioskop', 'ass 🅐',
         'rvo', 'toko', 'todo', 'nokos', 'pulsa', 'autoai', 'saudio',
         'ewallet', 'settema', 'tokenpln', 'pomodoro', 'belinokos',
         'mediadown', 'paketdata', 'topupgame', 'gachanokos', 'statzelapi',

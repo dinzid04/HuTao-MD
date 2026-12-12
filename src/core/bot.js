@@ -168,31 +168,7 @@ function cleanupDiskSpace(aggressive = false) {
         }
     } catch (_) {}
 
-    // 3. Jika darurat ENOSPC (aggressive), pangkas file sender-key/app-state lama di ./session (creds.json 100% AMAN!)
-    if (aggressive) {
-        try {
-            const sessDir = path.join(process.cwd(), 'session');
-            if (fs.existsSync(sessDir)) {
-                const files = fs.readdirSync(sessDir);
-                if (files.length > 600) {
-                    const oldLimit = 7 * 24 * 60 * 60 * 1000;
-                    for (const f of files) {
-                        if (f === 'creds.json' || f.startsWith('pre-key-')) continue;
-                        if (/^(sender-key-|app-state-sync-key-)/i.test(f)) {
-                            const fp = path.join(sessDir, f);
-                            try {
-                                const st = fs.statSync(fp);
-                                if (now - st.mtimeMs > oldLimit) {
-                                    fs.unlinkSync(fp);
-                                    removedFiles++;
-                                }
-                            } catch (_) {}
-                        }
-                    }
-                }
-            }
-        } catch (_) {}
-    }
+    // 3. Jangan pernah menghapus file di ./session (app-state / sender-key) karena dapat memicu auto-logout WA Bisnis.
 
     if (aggressive && removedFiles > 0) {
         console.log(chalk.cyan(`[DiskCleaner] Membersihkan ${removedFiles} file sementara untuk mencegah ENOSPC.`));
@@ -987,11 +963,11 @@ async function _startBotInner() {
         console.warn(chalk.yellow('[Baileys] Gagal fetch versi terbaru, pakai cache/fallback:'), vErr?.message || vErr);
     }
 
-    // Gunakan profil Ubuntu Chrome secara default agar koneksi stabil 24/7 (bebas 408 dari mismatch ClientPayload Android).
-    const useAndroidBrowser = global.enableAndroidClientSpoof === true && (isRegistered || loginMethod === '2');
-    const browserProfile = useAndroidBrowser
-        ? (Browsers && typeof Browsers.android === 'function' ? Browsers.android('Chrome') : ['Chrome', 'Android', ''])
-        : (Browsers && typeof Browsers.ubuntu === 'function' ? Browsers.ubuntu('Chrome') : ['Ubuntu', 'Chrome', '22.04.2']);
+    // Selalu gunakan profil browser Ubuntu Chrome konsisten (hindari client spoof switching yang memicu auto-logout WA Bisnis).
+    const useAndroidBrowser = false;
+    const browserProfile = (Browsers && typeof Browsers.ubuntu === 'function')
+        ? Browsers.ubuntu('Chrome')
+        : ['Ubuntu', 'Chrome', '22.04.2'];
 
     const teardownSocket = (targetSock) => {
         if (!targetSock) return;
@@ -1207,8 +1183,20 @@ async function _startBotInner() {
                 return;
             }
 
-            if (statusCode === DisconnectReason.loggedOut || statusCode === 401) {
+            if (statusCode === DisconnectReason.loggedOut) {
                 await scheduleFreshPairingRestart(`Perangkat dikeluarkan oleh WhatsApp (Logged Out / kode ${statusCode}).`);
+                return;
+            }
+            if (statusCode === 401) {
+                global._auth401Count = (global._auth401Count || 0) + 1;
+                if (global._auth401Count >= 2) {
+                    global._auth401Count = 0;
+                    await scheduleFreshPairingRestart(`Sesi ditolak permanen oleh WhatsApp (kode 401).`);
+                    return;
+                }
+                console.log(chalk.yellow('[Connection] Terima 401 sementara (1/2) — coba reconnect dulu tanpa hapus session...'));
+                teardownSocket(sock);
+                scheduleSafeReconnect('Reconnect 401-retry', 5000);
                 return;
             }
 
@@ -1251,6 +1239,7 @@ async function _startBotInner() {
             sessionWasRegistered = true;
             reconnectAttempts = 0;
             unregisteredCloseCount = 0;
+            global._auth401Count = 0;
             global._botOpenTs = Math.floor(Date.now() / 1000);
             global._lastWaActivityTs = Date.now();
             global._wsPingFailCount = 0;
@@ -1258,12 +1247,43 @@ async function _startBotInner() {
             try { userDevicesCache.flushAll(); } catch (_) {}
             try { groupCache.flushAll(); } catch (_) {}
 
-            if (wasFreshPair && global.enableAndroidClientSpoof === true && !useAndroidBrowser && !reconnecting) {
-                console.log(chalk.hex('#38BDF8')('[RVO Android] Pairing selesai! Beralih otomatis ke profil Android dalam 2.5 detik...'));
-                try { await saveCreds(); } catch (_) {}
-                teardownSocket(sock);
-                scheduleSafeReconnect('RVO Android Switch', 2500);
-                return;
+            if (!global._panelConsoleCmdHooked) {
+                global._panelConsoleCmdHooked = true;
+                rl.on('line', async (rawLine) => {
+                    const input = String(rawLine || '').trim();
+                    if (!input || !global.socket?.user?.id) return;
+                    const activeSock = global.socket;
+                    let targetJid = `${String(global.owner || '').replace(/[^0-9]/g, '')}@s.whatsapp.net`;
+                    let cmdText = input;
+                    if (/^wa\s+(\S+)\s+(.+)$/i.test(input)) {
+                        const match = input.match(/^wa\s+(\S+)\s+(.+)$/i);
+                        const rawTarget = match[1].trim();
+                        targetJid = rawTarget.includes('@') ? rawTarget : `${rawTarget.replace(/[^0-9]/g, '')}@s.whatsapp.net`;
+                        cmdText = match[2].trim();
+                    } else if (!/^[.!\/#$>]|^=>/.test(input)) {
+                        return;
+                    }
+                    if (!targetJid || targetJid === '@s.whatsapp.net') {
+                        targetJid = activeSock.decodeJid(activeSock.user.id);
+                    }
+                    try {
+                        console.log(chalk.cyan(`[PanelConsole] Menjalankan "${cmdText}" -> ${targetJid}`));
+                        const synthMsg = {
+                            key: {
+                                remoteJid: targetJid,
+                                fromMe: false,
+                                id: `CONSOLE_${Date.now().toString(36).toUpperCase()}`,
+                                ...(targetJid.endsWith('@g.us') ? { participant: `${String(global.owner || '').replace(/[^0-9]/g, '')}@s.whatsapp.net` } : {})
+                            },
+                            pushName: global.namaOwner || 'PanelOwner',
+                            messageTimestamp: Math.floor(Date.now() / 1000),
+                            message: { conversation: cmdText }
+                        };
+                        await MessagesUpsert(activeSock, { messages: [synthMsg], type: 'notify' }, store);
+                    } catch (consoleErr) {
+                        console.error(chalk.red('[PanelConsole Error]'), consoleErr?.stack || consoleErr?.message || consoleErr);
+                    }
+                });
             }
 
             // Safety Drain Event-Buffer: setelah uptime ~24 jam lalu auto-reconnect, Baileys sering menahan nested ev.buffer() (buffersInProgress >= 2).

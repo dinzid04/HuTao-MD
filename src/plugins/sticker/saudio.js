@@ -21,19 +21,18 @@ module.exports = {
         const staticOnly = /\b(static|statis|foto|img|diam|frame)\b/i.test(rawText);
         const fitMode = /\b(full|nocrop|asli|ori|original|fit)\b/i.test(rawText) ? 'full' : 'crop';
 
-        // Parsing custom durasi audio (1-60 detik, default 20 detik): .saudio 15 / .saudio 30s / .saudio durasi 25 / .saudio full 12d
         let customDuration = null;
         const durMatch =
-            rawText.match(/(?:durasi|dur|duration|sec|detik)\s*[:=]?\s*(\d{1,2})\b/i) ||
-            rawText.match(/(?:^|\s)(\d{1,2})(?:\s*(?:s|sec|detik|d))?(?=\s|$)/i);
+            rawText.match(/(?:durasi|dur|duration|sec|detik)\s*[:=]?\s*(\d{1,3})\b/i) ||
+            rawText.match(/(?:^|\s)(\d{1,3})(?:\s*(?:s|sec|detik|d))?(?=\s|$)/i);
         if (durMatch && durMatch[1]) {
             const parsedDur = parseInt(durMatch[1], 10);
             if (Number.isFinite(parsedDur) && parsedDur >= 1) {
-                customDuration = Math.max(1, Math.min(60, parsedDur));
+                customDuration = Math.max(1, Math.min(180, parsedDur));
             }
         }
-        const audioDuration = customDuration || 20;
-        const videoDuration = customDuration ? Math.max(1, Math.min(12, customDuration)) : 8;
+        const audioDuration = customDuration || 45;
+        const videoDuration = customDuration ? Math.max(1, Math.min(60, customDuration)) : 30;
 
         const identity = botCtx && typeof botCtx.getBotIdentity === 'function' ? botCtx.getBotIdentity(Dinz) : {};
         let packname = identity.packname || global.packname || global.botname || 'HuTao - MD';
@@ -87,8 +86,8 @@ module.exports = {
 
         let videoNoAudioNotice = false;
         if (videoMedia) {
-            if (videoMedia.seconds > 60) {
-                return Reply('❌ Durasi video terlalu panjang! Maksimal *60 detik* untuk Sticker Audio.');
+            if (videoMedia.seconds > 180) {
+                return Reply('❌ Durasi video terlalu panjang! Maksimal *180 detik (3 menit)* untuk Sticker Audio.');
             }
             await Dinz.sendMessage(m.chat, { react: { text: '⏳', key: m.key } }).catch(() => {});
             try {
